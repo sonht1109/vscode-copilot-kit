@@ -32,7 +32,6 @@ Do this before you write anything. Guessed facts were the most common plan error
 Use other skills as you need them:
 
 - `jira-ticket-analysis` — when the input is a JIRA ticket.
-- `docs-seeking` — current library/framework APIs.
 - `test-writing` — test cases and TDD ordering.
 
 ## Step 2: Ask before you plan

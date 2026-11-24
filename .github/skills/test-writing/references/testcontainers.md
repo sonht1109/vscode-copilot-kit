@@ -85,4 +85,4 @@ module.exports = async function () {
 require("dotenv").config({ path: ".env.test", override: true });
 ```
 
-For more details on how to use Testcontainers, use `/docs-seeking` skills to find the official documentation and examples for your specific programming language and testing framework.
+For more details on how to use Testcontainers, use the Context7 MCP to find the official documentation and examples for your specific programming language and testing framework.

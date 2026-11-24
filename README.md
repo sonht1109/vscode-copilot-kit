@@ -303,7 +303,6 @@ Step-by-step guides for common development tasks:
   - [code-review-ocr]()
   - [cook]()
   - [create-pr]()
-  - [docs-seeking]()
   - [figma-implementation]()
   - [git]()
   - [jira-ticket-analysis]()
