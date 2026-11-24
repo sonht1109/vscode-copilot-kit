@@ -12,7 +12,7 @@ Plan, build, and deliver new features with clarity and speed.
 ### 1. Plan a Feature
 ```bash
 # Generate a feature plan from JIRA
-/jira-to-spec IMP-1234
+/planning IMP-1234
 ```
 *Creates a step-by-step plan for your feature.*
 
@@ -26,9 +26,9 @@ Plan, build, and deliver new features with clarity and speed.
 ### 3. Implement the Plan
 ```bash
 # Build the feature from the plan
-implement spec notes/specs/IMP-1234-feature-name.spec.md
+/cook notes/specs/IMP-1234-feature-name.spec.md
 ```
-*Agent follows the plan, writes code, and runs checks.*
+*Agent follows the plan, writes code, runs tests, reviews the diff with `code-review-ocr` (breaking changes and cross-service impact), fixes the feedback, and runs tests again.*
 
 ### 4. Deliver
 ```bash
@@ -38,5 +38,9 @@ implement spec notes/specs/IMP-1234-feature-name.spec.md
 *Commits, pushes, and opens a PR for your feature.*
 
 ## Commands
-- `/jira-to-spec <JIRA_ticket>` – Generate feature plan
+- `/planning <JIRA_ticket>` – Generate feature plan
+- `/cook <plan_file | JIRA_ticket>` – Implement, test, review, and fix
 - `/create-pr <branch> <JIRA_ticket>` – Create PR
+
+---
+See also: [Code Review Workflow](./code-review-workflow.md) | [Pull Request Workflow](./pull-request-workflow.md)

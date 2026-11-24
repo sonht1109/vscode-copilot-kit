@@ -62,6 +62,13 @@ describe('should throw error if input is invalid', () => {
 
 5. **Meaningful Test Names**: Use descriptive names for test cases that clearly indicate what is being tested and the expected outcome. Description and expectation must match.
 
+6. **Avoid Test Bloat**: When designing test cases, first review the existing relevant tests. Decide whether to add a new test case, modify an existing one, or remove a redundant one, so the suite is not flooded with too many overlapping unit tests. Prefer:
+
+- Extending an existing parameterized/looped test with a new scenario instead of adding a separate test that duplicates setup.
+- Modifying an existing test when behavior changes, rather than leaving the stale test and adding a new one alongside it.
+- Removing obsolete or redundant tests that no longer add coverage or that overlap with other tests.
+- Adding a brand-new test only when it covers genuinely new behavior not already exercised.
+
 ## Tips
 
 - Never edit original code.

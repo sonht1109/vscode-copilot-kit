@@ -1,5 +1,8 @@
 {
-  "includeCoAuthoredBy": false,
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -64,8 +67,6 @@
     "gopls-lsp@claude-plugins-official": true
   },
   "permissions": {
-    "allow": [
-      "Skill(*)"
-    ]
+    "allow": ["Skill(*)"]
   }
 }

@@ -140,6 +140,10 @@ This kit will use MCP server to interact with external data resource. Suggest in
       },
       "type": "stdio"
     },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest", "install-browser", "chrome-for-testing"]
+    },
     "sequentialthinking-mcp": {
       "command": "docker",
       "args": ["run", "--rm", "-i", "mcp/sequentialthinking"]
@@ -290,20 +294,24 @@ source ~/.zshrc
 Step-by-step guides for common development tasks:
 
 - 🚀 [Feature Implementation Workflow](./docs/workflows/feature-implement-workflow.md) - Plan, implement, and deliver features
-- 🔍 [Code Review Workflow](./docs/workflows/code-review-workflow.md) - Review code changes before committing
+- 🔍 [Code Review Workflow](./docs/workflows/code-review-workflow.md) - Review local changes or PRs, incl. breaking changes and cross-service impact
 - 📝 [Pull Request Workflow](./docs/workflows/pull-request-workflow.md) - Create and manage pull requests
 
 ## Docs
 
 - Skills:
-  - [docs-seeker]()
-  - [figma-implementation]()
-  - [code-reviewer]()
+  - [code-review-ocr]()
+  - [cook]()
   - [create-pr]()
+  - [docs-seeking]()
+  - [figma-implementation]()
   - [git]()
   - [jira-ticket-analysis]()
   - [jira-to-spec]()
-  - [review-pr]()
+  - [markdown]()
+  - [planning]()
+  - [review-pr-ocr]()
+  - [sentry]()
   - [test-writing]()
   - [worktree]()
 

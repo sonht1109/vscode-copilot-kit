@@ -14,12 +14,12 @@ Create, review, and merge pull requests with ease.
 /create-pr develop IMP-1234
 
 # Review a PR
-/review-pr <PR_URL>
+/review-pr-ocr <PR_URL>
 ```
 
 ## Commands
 - `/create-pr <branch> <JIRA_ticket>` – Create PR
-- `/review-pr <PR_URL>` – Review PR
+- `/review-pr-ocr <PR_URL>` – Review PR (see [Code Review Workflow](./code-review-workflow.md))
 
 ---
-See also: [Feature Workflow](./feature-workflow.md) | [Code Review Workflow](./code-review-workflow.md)
+See also: [Feature Workflow](./feature-implement-workflow.md) | [Code Review Workflow](./code-review-workflow.md)

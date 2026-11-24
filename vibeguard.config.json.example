@@ -19,9 +19,6 @@
       "uuid",
       "ipv4",
       "mac",
-      "openai_key",
-      "github_token",
-      "aws_access_key"
     ],
     "exclude": [
       "example.com",

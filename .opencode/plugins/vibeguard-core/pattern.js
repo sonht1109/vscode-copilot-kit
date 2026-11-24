@@ -33,30 +33,6 @@ const BUILTIN = new Map([
       category: "MAC",
     },
   ],
-  [
-    "openai_key",
-    {
-      pattern: String.raw`sk-[A-Za-z0-9]{48}`,
-      flags: "",
-      category: "OPENAI_KEY",
-    },
-  ],
-  [
-    "github_token",
-    {
-      pattern: "(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]+",
-      flags: "",
-      category: "GITHUB_TOKEN",
-    },
-  ],
-  [
-    "aws_access_key",
-    {
-      pattern: String.raw`AKIA[0-9A-Z]{16}`,
-      flags: "",
-      category: "AWS_ACCESS_KEY",
-    },
-  ],
 ]);
 
 const BUILTIN_SECRETS = [
@@ -71,25 +47,22 @@ const BUILTIN_SECRETS = [
     category: "AWS_SESSION_KEY_ID",
   },
   {
-    pattern:
-      "(?<=aws[_-]?secret[_-]?access[_-]?key\\s*[=:]\\s*['\"]?)[A-Za-z0-9/+=]{40}",
+    pattern: "(?<=aws[_-]?secret[_-]?access[_-]?key\\s*[=:]\\s*['\"]?)[A-Za-z0-9/+=]{40}",
     flags: "i",
     category: "AWS_SECRET_ACCESS_KEY",
   },
   {
-    pattern: '(?<="private_key"\\s*:\\s*")[^"]{20,}',
+    pattern: "(?<=\"private_key\"\\s*:\\s*\")[^\"]{20,}",
     flags: "",
     category: "GCP_PRIVATE_KEY",
   },
   {
-    pattern:
-      "-----BEGIN(?:\\s+(?:RSA|EC|DSA|OPENSSH|PGP))?\\s+PRIVATE KEY(?:\\s+BLOCK)?-----[\\s\\S]*?-----END(?:\\s+(?:RSA|EC|DSA|OPENSSH|PGP))?\\s+PRIVATE KEY(?:\\s+BLOCK)?-----",
+    pattern: "-----BEGIN(?:\\s+(?:RSA|EC|DSA|OPENSSH|PGP))?\\s+PRIVATE KEY(?:\\s+BLOCK)?-----[\\s\\S]*?-----END(?:\\s+(?:RSA|EC|DSA|OPENSSH|PGP))?\\s+PRIVATE KEY(?:\\s+BLOCK)?-----",
     flags: "",
     category: "PRIVATE_KEY",
   },
   {
-    pattern:
-      "-----BEGIN(?:\\s+(?:RSA|EC|DSA|OPENSSH|PGP))?\\s+PRIVATE KEY(?:\\s+BLOCK)?-----",
+    pattern: "-----BEGIN(?:\\s+(?:RSA|EC|DSA|OPENSSH|PGP))?\\s+PRIVATE KEY(?:\\s+BLOCK)?-----",
     flags: "",
     category: "PRIVATE_KEY_HEADER",
   },
@@ -109,14 +82,12 @@ const BUILTIN_SECRETS = [
     category: "GOOGLE_API_KEY",
   },
   {
-    pattern:
-      "\\bxox(?:b-[0-9]{10,13}-[0-9]{10,13}[A-Za-z0-9-]*|[pe](?:-[0-9]{10,13}){3}-[A-Za-z0-9-]{28,34}|a-[0-9]-[A-Z0-9]+-[0-9]+-[a-z0-9]+|r-[A-Za-z0-9-]{10,}|s-[0-9]+-[A-Za-z0-9-]{10,})\\b",
+    pattern: "\\bxox(?:b-[0-9]{10,13}-[0-9]{10,13}[A-Za-z0-9-]*|[pe](?:-[0-9]{10,13}){3}-[A-Za-z0-9-]{28,34}|a-[0-9]-[A-Z0-9]+-[0-9]+-[a-z0-9]+|r-[A-Za-z0-9-]{10,}|s-[0-9]+-[A-Za-z0-9-]{10,})\\b",
     flags: "i",
     category: "SLACK_TOKEN",
   },
   {
-    pattern:
-      "https://hooks\\.slack\\.com/services/T[A-Za-z0-9_]{8,}/B[A-Za-z0-9_]{8,}/[A-Za-z0-9_]{20,}",
+    pattern: "https://hooks\\.slack\\.com/services/T[A-Za-z0-9_]{8,}/B[A-Za-z0-9_]{8,}/[A-Za-z0-9_]{20,}",
     flags: "",
     category: "SLACK_WEBHOOK_URL",
   },
@@ -136,8 +107,7 @@ const BUILTIN_SECRETS = [
     category: "GITLAB_TOKEN",
   },
   {
-    pattern:
-      "\\beyJ[A-Za-z0-9\\-_]{10,}\\.eyJ[A-Za-z0-9\\-_]{10,}\\.[A-Za-z0-9\\-_.+/=]{10,}\\b",
+    pattern: "\\beyJ[A-Za-z0-9\\-_]{10,}\\.eyJ[A-Za-z0-9\\-_]{10,}\\.[A-Za-z0-9\\-_.+/=]{10,}\\b",
     flags: "",
     category: "JWT",
   },
@@ -157,7 +127,7 @@ const BUILTIN_SECRETS = [
     category: "DOPPLER_TOKEN",
   },
   {
-    pattern: '\\bop://[^\\s"]+',
+    pattern: "\\bop://[^\\s\"]+",
     flags: "",
     category: "ONEPASSWORD_REF",
   },
@@ -172,20 +142,17 @@ const BUILTIN_SECRETS = [
     category: "NPM_TOKEN",
   },
   {
-    pattern:
-      "(?<=[a-z][a-z0-9+.\\-]{0,31}://(?:[^:/\\s]{1,64})?:)[^\\s@/]{3,}(?=@)",
+    pattern: "(?<=[a-z][a-z0-9+.\\-]{0,31}://(?:[^:/\\s]{1,64})?:)[^\\s@/]{3,}(?=@)",
     flags: "i",
     category: "URL_PASSWORD",
   },
   {
-    pattern:
-      "(?<=(?:^|[\\s{[,;])['\"]?(?:[a-z0-9]{1,32}[_.\\-]){0,4}(?:api[_-]?keys?|apikeys?|client[_-]?secret|app[_-]?secret|password|passwd|pwd|access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer|private[_-]?key|vault[_-]?token|doppler[_-]?token|stripe[_-]?(?:key|secret)|sendgrid[_-]?key|npm[_-]?token|secret|token|credential|credentials|key|access|refresh)['\"]?\\s*[=:]\\s*['\"]?)(?!\\$\\{|process\\.env\\.|import\\.meta\\.env\\.|deno\\.env\\.|env\\.|config\\.|settings\\.|secret\\.|secrets\\.)[A-Za-z0-9][A-Za-z0-9\\-_./+=]{19,}",
+    pattern: "(?<=(?:^|[\\s{[,;])['\"]?(?:[a-z0-9]{1,32}[_.\\-]){0,4}(?:api[_-]?keys?|apikeys?|client[_-]?secret|app[_-]?secret|password|passwd|pwd|access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer|private[_-]?key|vault[_-]?token|doppler[_-]?token|stripe[_-]?(?:key|secret)|sendgrid[_-]?key|npm[_-]?token|secret|token|credential|credentials|key|access|refresh)['\"]?\\s*[=:]\\s*['\"]?)(?!\\$\\{|process\\.env\\.|import\\.meta\\.env\\.|deno\\.env\\.|env\\.|config\\.|settings\\.|secret\\.|secrets\\.)[A-Za-z0-9][A-Za-z0-9\\-_./+=]{19,}",
     flags: "i",
     category: "SENSITIVE_VALUE",
   },
   {
-    pattern:
-      "(?<=(?:^|[\\s{[,;])['\"]?(?:[a-z0-9]{1,32}[_.\\-]){0,4}(?:password|passwd|pwd|pass)['\"]?\\s*[=:]\\s*['\"]?)(?!\\$\\{|process\\.env\\.|import\\.meta\\.env\\.|deno\\.env\\.|env\\.|config\\.|settings\\.|secret\\.|secrets\\.)[^\\s'\"]{8,}",
+    pattern: "(?<=(?:^|[\\s{[,;])['\"]?(?:[a-z0-9]{1,32}[_.\\-]){0,4}(?:password|passwd|pwd|pass)['\"]?\\s*[=:]\\s*['\"]?)(?!\\$\\{|process\\.env\\.|import\\.meta\\.env\\.|deno\\.env\\.|env\\.|config\\.|settings\\.|secret\\.|secrets\\.)[^\\s'\"]{8,}",
     flags: "i",
     category: "PASSWORD_VALUE",
   },

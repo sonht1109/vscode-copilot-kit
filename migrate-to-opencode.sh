@@ -9,10 +9,6 @@
 # - .github/skills/* -> .opencode/skills/* (keep structure)
 # - copilot-instructions.md -> AGENT.md (in all file paths and content)
 # - .github -> .opencode (in all file paths and content)
-# - Model name transformations in frontmatter:
-#   - "Claude Sonnet 4.5 (copilot)" -> "anthropic/claude-sonnet-4-5"
-#   - "Claude Opus 4.5 (copilot)" -> "anthropic/claude-opus-4-5"
-#   - "Claude Haiku 4.5 (copilot)" -> "anthropic/claude-haiku-4-5"
 # - Remove 'tools:' line from frontmatter (not needed in .opencode)
 
 set -e
@@ -53,7 +49,7 @@ for subdir in agents skills commands rules templates; do
 done
 
 # Function to transform file content
-# Removes tools: from frontmatter (single-line or multi-line array format)
+# Removes tools: and model: from frontmatter
 transform_content() {
     local input_file="$1"
     local output_file="$2"
@@ -73,6 +69,9 @@ transform_content() {
         next
     }
     
+    # In frontmatter, skip model: line
+    in_frontmatter && /^model:/ { next }
+
     # In frontmatter, skip tools: line (single-line format like "tools: [...]")
     in_frontmatter && /^tools:.*\[.*\]/ { next }
     
@@ -95,12 +94,9 @@ transform_content() {
     
     { print }
     ' "$input_file" | \
-    sed -e 's/Claude Sonnet 4\.6 (copilot)/anthropic\/claude-sonnet-4-6/g' \
-        -e 's/Claude Opus 4\.6 (copilot)/anthropic\/claude-opus-4-6/g' \
-        -e 's/Claude Haiku 4\.5 (copilot)/anthropic\/claude-haiku-4-5/g' \
-        -e 's/\.github\/pull_request_template\.md/___PRESERVE_PULL_REQUEST_TEMPLATE___/g' \
+    sed -e 's/\.github\/pull_request_template\.md/___PRESERVE_PULL_REQUEST_TEMPLATE___/g' \
         -e 's/\.github\/instructions/.opencode\/rules/g' \
-        -e 's/\.github/.opencode/g' \
+        -e 's/\.github\//\.opencode\//g' \
         -e 's/\.instructions//g' \
         -e 's/___PRESERVE_PULL_REQUEST_TEMPLATE___/.github\/pull_request_template.md/g' \
         -e 's/copilot-instructions\.md/AGENT.md/g' \
@@ -126,7 +122,7 @@ if [[ -d "$instructions_src" ]]; then
         
         echo "  - $(basename "$instructions_file") -> $(basename "$dest_file")"
         transform_content "$instructions_file" "$dest_file"
-        ((RULES_MIGRATED++))
+        RULES_MIGRATED=$((RULES_MIGRATED + 1))
     done
 fi
 
@@ -152,7 +148,7 @@ if [[ -d "$agents_src" ]]; then
         
         echo "  - $(basename "$agent_file") -> $(basename "$dest_file")"
         transform_content "$agent_file" "$dest_file"
-        ((AGENTS_MIGRATED++))
+        AGENTS_MIGRATED=$((AGENTS_MIGRATED + 1))
     done
 fi
 
@@ -178,7 +174,7 @@ if [[ -d "$prompts_src" ]]; then
         
         echo "  - $(basename "$prompt_file") -> $(basename "$dest_file")"
         transform_content "$prompt_file" "$dest_file"
-        ((COMMANDS_MIGRATED++))
+        COMMANDS_MIGRATED=$((COMMANDS_MIGRATED + 1))
     done
 fi
 
@@ -203,19 +199,19 @@ if [[ -d "$skills_src" ]]; then
         echo "  - $rel_path"
         
         temp_file=$(mktemp)
-        sed -e 's/Claude Sonnet 4\.6 (copilot)/anthropic\/claude-sonnet-4-6/g' \
-            -e 's/Claude Opus 4\.6 (copilot)/anthropic\/claude-opus-4-6/g' \
-            -e 's/Claude Haiku 4\.5 (copilot)/anthropic\/claude-haiku-4-5/g' \
-            -e 's/\.github\/pull_request_template\.md/___PRESERVE_PULL_REQUEST_TEMPLATE___/g' \
+        sed -e 's/\.github\/pull_request_template\.md/___PRESERVE_PULL_REQUEST_TEMPLATE___/g' \
+            -e 's/\.github\/workflows/___PRESERVE_WORKFLOW___/g' \
             -e 's/\.github\/instructions/.opencode\/rules/g' \
-            -e 's/\.github/.opencode/g' \
+            -e 's/\.github\//\.opencode\//g' \
             -e 's/\.instructions//g' \
             -e 's/___PRESERVE_PULL_REQUEST_TEMPLATE___/.github\/pull_request_template.md/g' \
+            -e 's/___PRESERVE_WORKFLOW___/.github\/workflows/g' \
             -e 's/copilot-instructions\.md/AGENT.md/g' \
             -e '/^tools: /d' \
+            -e '/^model: /d' \
             "$skill_file" > "$temp_file"
         mv "$temp_file" "$skill_file"
-        ((SKILLS_MIGRATED++))
+        SKILLS_MIGRATED=$((SKILLS_MIGRATED + 1))
     done
     
     # Count all skill files (not just .md)
@@ -245,7 +241,7 @@ if [[ -d "$templates_src" ]]; then
 
         echo "  - $filename -> $filename"
         transform_content "$template_file" "$dest_file"
-        ((TEMPLATES_MIGRATED++))
+        TEMPLATES_MIGRATED=$((TEMPLATES_MIGRATED + 1))
     done
 fi
 

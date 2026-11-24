@@ -12,3 +12,5 @@ wip-*
 .env*
 
 .worktreeinclude
+*.local.*
+*-local/

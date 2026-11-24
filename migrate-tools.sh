@@ -1,1 +1,2 @@
-sh migrate-to-claude.sh && sh migrate-to-opencode.sh
+#!/bin/bash
+bash migrate-to-claude.sh && bash migrate-to-opencode.sh

@@ -114,7 +114,7 @@ transform_content() {
     ' "$input_file" | \
     sed -e 's/\.github\/pull_request_template\.md/___PRESERVE_PULL_REQUEST_TEMPLATE___/g' \
         -e 's/\.github\/instructions/.claude\/rules/g' \
-        -e 's/\.github/.claude/g' \
+        -e 's/\.github\//.claude\//g' \
         -e 's/\.instructions//g' \
         -e 's/___PRESERVE_PULL_REQUEST_TEMPLATE___/.github\/pull_request_template.md/g' \
         -e 's/copilot-instructions\.md/CLAUDE.md/g' \
@@ -140,7 +140,7 @@ if [[ -d "$instructions_src" ]]; then
 
         echo "  - $(basename "$instructions_file") -> $(basename "$dest_file")"
         transform_content "$instructions_file" "$dest_file"
-        ((RULES_MIGRATED++))
+        RULES_MIGRATED=$((RULES_MIGRATED + 1))
     done
 fi
 
@@ -166,7 +166,7 @@ if [[ -d "$agents_src" ]]; then
 
         echo "  - $(basename "$agent_file") -> $(basename "$dest_file")"
         transform_content "$agent_file" "$dest_file"
-        ((AGENTS_MIGRATED++))
+        AGENTS_MIGRATED=$((AGENTS_MIGRATED + 1))
     done
 fi
 
@@ -192,7 +192,7 @@ if [[ -d "$prompts_src" ]]; then
 
         echo "  - $(basename "$prompt_file") -> $(basename "$dest_file")"
         transform_content "$prompt_file" "$dest_file"
-        ((COMMANDS_MIGRATED++))
+        COMMANDS_MIGRATED=$((COMMANDS_MIGRATED + 1))
     done
 fi
 
@@ -261,14 +261,16 @@ if [[ -d "$skills_src" ]]; then
         { print }
         ' "$skill_file" | \
         sed -e 's/\.github\/pull_request_template\.md/___PRESERVE_PULL_REQUEST_TEMPLATE___/g' \
-            -e 's/\.github/.claude/g' \
+            -e 's/\.github\/workflows/___PRESERVE_WORKFLOW___/g' \
+            -e 's/\.github\//.claude\//g' \
             -e 's/\.github\/instructions/.claude\/rules/g' \
             -e 's/\.instructions//g' \
             -e 's/___PRESERVE_PULL_REQUEST_TEMPLATE___/.github\/pull_request_template.md/g' \
+            -e 's/___PRESERVE_WORKFLOW___/.github\/workflows/g' \
             -e 's/copilot-instructions\.md/CLAUDE.md/g' \
         > "$temp_file"
         mv "$temp_file" "$skill_file"
-        ((SKILLS_MIGRATED++))
+        SKILLS_MIGRATED=$((SKILLS_MIGRATED + 1))
     done
 
     # Count all skill files (not just .md)
@@ -298,7 +300,7 @@ if [[ -d "$templates_src" ]]; then
 
         echo "  - $filename -> $filename"
         transform_content "$template_file" "$dest_file"
-        ((TEMPLATES_MIGRATED++))
+        TEMPLATES_MIGRATED=$((TEMPLATES_MIGRATED + 1))
     done
 fi
 

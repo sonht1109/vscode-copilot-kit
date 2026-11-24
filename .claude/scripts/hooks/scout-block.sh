@@ -8,12 +8,28 @@
 INPUT=$(cat)
 
 AGENTIGNORE_FILE="$HOME/.config/vscode-copilot-kit/.agentignore"
-TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name? // empty')
-FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path? // empty')
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command? // empty')
+
+# Parse input JSON safely
+SESSION_ID=$(echo "$INPUT" | jq -r '.session_id? // empty' 2>/dev/null || echo "")
+TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name? // empty' 2>/dev/null || echo "")
+FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path? // empty' 2>/dev/null || echo "")
+COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command? // empty' 2>/dev/null || echo "")
+
+log_error() {
+  if [ -n "$SESSION_ID" ]; then
+    local log_dir="/tmp/claude/$SESSION_ID"
+    mkdir -p "$log_dir" 2>/dev/null
+    local log_file="$log_dir/scout-block-hook.err.jsonl"
+    echo "$INPUT" >> "$log_file" 2>/dev/null
+  fi
+}
 
 get_protection_patterns() {
-  grep -v '^\s*#' "$AGENTIGNORE_FILE" | sed '/^\s*$/d'
+  if [ ! -f "$AGENTIGNORE_FILE" ]; then
+    # Return empty if file doesn't exist - no patterns to check
+    return 0
+  fi
+  grep -v '^\s*#' "$AGENTIGNORE_FILE" 2>/dev/null | sed '/^\s*$/d' || true
 }
 
 matches_pattern() {
@@ -36,6 +52,11 @@ check_access() {
   local tool="$1"
   local value="$2"
 
+  # Skip check if no value provided
+  if [ -z "$value" ]; then
+    return 0
+  fi
+
   local error_msg
   local additional_ctx
 
@@ -49,9 +70,10 @@ check_access() {
   fi
 
   while IFS= read -r pattern; do
+    [ -z "$pattern" ] && continue
     if matches_pattern "$value" "$pattern"; then
       echo "$error_msg. Context: $additional_ctx"
-      return 1
+      return 2
     fi
   done < <(get_protection_patterns)
   return 0

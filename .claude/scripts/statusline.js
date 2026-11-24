@@ -183,7 +183,7 @@ async function main() {
     let output = '';
 
     // Directory
-    output += `${DirColor}${currentDir}${Reset} ${ModelColor}[${modelName}]${Reset}`;
+    output += `${DirColor}${currentDir}${Reset}\n ${ModelColor}[${modelName}]${Reset}`;
 
     // Git status indicator
     if (gitStatus) {
@@ -199,9 +199,9 @@ async function main() {
     if (contextWindowSize && usedPercent) {
       output += `  📋 ${GrayoutColor}${usedPercent}%/${formatNumber(
         +contextWindowSize,
-      )} tokens${Reset}`;
+      )} ${Reset}`;
     } else if (contextWindowSize) {
-      output += `  📋 ${GrayoutColor}${formatNumber(+contextWindowSize)} tokens${Reset}`;
+      output += `  📋 ${GrayoutColor}${formatNumber(+contextWindowSize)} ${Reset}`;
     }
 
     output += `  📦 ${GrayoutColor}In:${formatNumber(+inputTokens)} Out:${formatNumber(+outputTokens)}${Reset}`;

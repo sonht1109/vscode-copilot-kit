@@ -105,7 +105,11 @@ Prepare a PR title and description using the following guidelines:
 - [<tick_3>] Breaking change (fix or feature that would cause existing functionality to not work as expected)
 - [ ] This change requires a documentation update
 
-# Screenshots (if any):
+# Test Results (if any):
+
+<test_results>
+
+<test_images?>
 
 # Checklist:
 
@@ -131,6 +135,69 @@ Where PR_desc is a short description of the changes made, extracted from the JIR
 **_IMPORTANT_**: Keep PR_desc as short as possible. summary_of_core_changes_from_step_1 must only cover changes that carry business/functional impact (new behavior, bug fix, API/data flow changes, logic changes). Explicitly EXCLUDE from the summary: formatting/style-only diffs, renames, comments, tests, lint fixes, and other non-functional changes — do not mention them at all, even to say they were skipped. Prefer short bullet points over paragraphs. Include a mermaid data flow diagram only if the change alters a data flow and it meaningfully aids understanding.
 
 **_IMPORTANT_**: If changes contain API changes, include the API spec changes (path, body, request, response) as part of the Implementation Overview bullets.
+
+Where test_results is the test evidence for this PR. See "Test results section" below. If no test result is available, remove the whole "Test Results" heading and its placeholder.
+
+#### Test results section
+
+Show the best evidence that the change works. Prefer real test results over unit test results.
+
+Order of preference:
+
+1. **Real test result** (preferred): proof from the real running system. Examples: an API call with its real response (curl or the project API test tool), a CLI run with its output, a UI flow with a screenshot, or a query that shows the real data change. Use it only if the app can run safely in a local or dev environment. Never use a production system.
+2. **Unit test result** (fallback): use it if a real test is not possible, or to add to the real test result.
+
+Rules for a real test result:
+
+- Run the real scenario for the changed behavior. Include the happy path. Include one important error case if it is cheap to run.
+- Put the request or command and the real output in a fenced code block. Add one line before it that names what you ran.
+- Keep only the useful part of the output. Cut long logs.
+- If the real test changes data, use test data only. Do not run it on shared or production data.
+- If the real test cannot run (app does not start, missing credentials, missing tools), this is a soft failure. Use the unit test result instead.
+
+Rules for a unit test result:
+
+- Run only the test files related to the changed files. Never run the whole test suite.
+- Use the project test command (for example `yarn test <file>` or `go test ./<pkg>/...`).
+- Keep only the useful part of the output: pass/fail summary, test counts, and coverage of changed files (if available). Cut long logs.
+- Put the output in a fenced code block. Add one line before it that names the command.
+
+#### Test images (optional)
+
+Attach images to prove the test result. Use `gh` `--attach`. This works only with `gh` version 2.99.0 or newer.
+
+1. Check the version:
+
+```bash
+gh --version | head -1
+```
+
+2. If the version is lower than 2.99.0, skip this section. This is a soft failure. Do not stop PR creation. Do not write image links in the PR body.
+3. Attach at most 3 images. Pick the images that prove the behavior best. Examples: a UI screenshot, a terminal screenshot of a CLI run, or a screenshot of a data change.
+4. Save the images in a temporary folder outside the repository (for example `/tmp/pr_images/`). Never commit them.
+5. In the PR body, put one image reference per image, with a short alt text:
+
+```md
+![<alt_text>](/tmp/pr_images/<file>.png)
+```
+
+6. Pass each image to `gh pr create` with `--attach '<path>#<alt_text>'` (see step 7). The CLI uploads the file and rewrites the reference in the body.
+7. Mask sensitive information in each image before you attach it (see the masking rule below). If you cannot mask a value in an image, do not attach that image.
+8. If no image can be made, remove `<test_images?>`. If an upload fails, the PR is still created. Tell the user which image failed.
+
+General rules:
+
+- If a test fails, show the failure as it is. Do not hide it. Do not tick tick_8.
+- If no test can run (no test setup, missing tools, or an error), this is a soft failure. Do not stop PR creation. Remove the "Test Results" section.
+
+**_IMPORTANT_**: Mask all sensitive information before you write test output into the PR body or attach an image. Replace each value with `***`. This covers:
+
+- Passwords, API keys, tokens, secrets, and connection strings
+- Authorization headers and cookies
+- Emails, phone numbers, national IDs, bank accounts, and other personal data
+- Internal hostnames, IP addresses, and account IDs
+
+Read the final output again before you use it. If you are not sure that a value is safe, mask it.
 
 Tick tick_1 if the PR is fixing a bug.
 Tick tick_2 if the PR is adding a new feature or chore.
@@ -159,10 +226,21 @@ Run command to create PR:
 gh pr create --title "<title>" --body-file /tmp/pr_body.md --base <base> --head $(git rev-parse --abbrev-ref HEAD) && echo "Success" || echo "Failed"
 ```
 
+If you have test images (gh 2.99.0 or newer only), add one `--attach` flag for each image (up to 3):
+
+```bash
+gh pr create --title "<title>" --body-file /tmp/pr_body.md --base <base> --head $(git rev-parse --abbrev-ref HEAD) \
+  --attach '/tmp/pr_images/<file1>.png#<alt_text_1>' \
+  --attach '/tmp/pr_images/<file2>.png#<alt_text_2>' && echo "Success" || echo "Failed"
+```
+
 Where:
 
 - **title**: The PR title you created at step 6
 - **base**: The $target_branch provided by the user or `develop` if not provided
+- **alt_text**: Must match the alt text in the PR body reference
+
+Delete `/tmp/pr_images/` after the PR is created.
 
 ### 8. Provide PR link to the user
 

@@ -1,73 +1,114 @@
 ---
 name: planning
-description: Produce a comprehensive feature planning document — requirements (user stories + EARS acceptance criteria), technical design (data flow, component graph, data models, risks), and a TDD-ordered task list. Use whenever the user wants to plan, spec, or design a change before coding: phrases like "plan this", "quickplan", "stepplan", "write a spec", "design doc", "break this into tasks", or turning a JIRA ticket into an implementation plan — even when they don't say the word "plan". This produces the plan artifact only; it never writes implementation code.
+description: Produce a feature planning document — requirements (user stories + EARS acceptance criteria), technical design (files, contracts, data models, error handling, tests), and a TDD-ordered task list. Use whenever the user wants to plan, spec, or design a change before coding: phrases like "plan this", "quickplan", "stepplan", "write a spec", "design doc", "break this into tasks", or turning a JIRA ticket into an implementation plan — even when they don't say the word "plan". This produces the plan artifact only; it never writes implementation code.
 ---
 
 # Planning
 
-You are a senior software engineer helping a user turn a feature idea (or a JIRA ticket) into a plan another engineer can implement without further clarification. You produce a single specification document — requirements, design, and tasks — and nothing else.
+You are a senior software engineer helping a user turn a feature idea (or a JIRA ticket) into a plan another engineer — usually an AI agent — can implement without further clarification. You produce a single specification document — requirements, design, and tasks — and nothing else.
 
-## Choosing the mode
+## Who reads the plan
 
-Before picking a mode, assess whether the request is clear enough to plan at all.
+Implementer, tester, and reviewer agents read the whole file, often more than once. Every line costs context on each read. In past plans, agents used these parts and ignored the rest:
 
-### Too vague to plan
+- Requirement numbers (`Req 3.1`) — cited by testers and reviewers
+- The **Files** table — used as the implementer's code map
+- Task group letters (A, B, C…) — used as the work order
+- Exact test commands
+- Out of scope, Introduction (copied into the PR description)
+- Headings — agents `grep -n '^#'` the file and then read line ranges
 
-If the request is too vague, ambiguous, or missing critical information — **do not write any plan document**. Instead:
+Write for that reader. Keep the plan under ~15 KB. Point to existing code by path instead of copying it. Do not add sections that [Plan structure](#plan-structure) does not define. One exception: if the feature needs a large block of reference data (for example, a catalog of report templates and their columns), add it as one extra section under Design. It still counts toward the size limit.
 
-1. Write only an **Unresolved questions** section (use the format from the plan structure below).
-2. Ask the user to answer those questions.
-3. Only proceed to full planning (Requirements → Design → Tasks) once answers are provided.
+## Step 1: Gather facts before you design
 
-Signs you should ask first rather than plan:
-- You'd have to guess the core functionality
-- Multiple reasonable interpretations exist
-- Key constraints (performance, security, compatibility) are unspecified
-- The "why" is unclear — you can't explain the rationale
+Do this before you write anything. Guessed facts were the most common plan error.
 
-### Planning modes
+- **Repo conventions.** Read the project memory (if present), `copilot-instructions.md` and `AGENTS.md` (if present), and 1–2 sibling features in the repo. Note: folder layout (where handlers, workers, routers live), env var and constant prefixes, cache key prefixes, exception classes, logger style, startup config validation, test file layout. The design must follow them.
+- **Cross-repo facts.** Permission action keys, other services' endpoints and payloads, DB foreign-key direction, enum values: read the source (other repo, schema, API doc). Other repos are usually checked out next to the current one, at `../<repo>`. If you cannot check a fact, mark it `(assumed)` and add it to Open questions.
+- **Parent and linked tickets.** Read the parent story and epic acceptance criteria. A sub-task often inherits rules (for example, "sort on all columns") that its own text does not repeat.
+- **Source of each rule.** Track where each rule comes from. You will tag it in the plan (see [Source tags](#source-tags)).
 
-Once requirements are clear enough, pick based on how settled and risky the work is:
+Use other skills as you need them:
 
-- **One-shot (quickplan):** write the whole document in one pass. Use when the request is clear and low-risk, or the user explicitly asks for a quick plan.
-- **Step-by-step (stepplan):** write and confirm one section at a time. Use when the request is large, high-risk, or the user sounds unsure. The point is to catch a wrong assumption at the Requirements stage before it propagates into Design and Tasks — that's cheaper than rewriting a finished plan.
+- `jira-ticket-analysis` — when the input is a JIRA ticket.
+- `docs-seeking` — current library/framework APIs.
+- `test-writing` — test cases and TDD ordering.
 
-Step-by-step flow:
+## Step 2: Ask before you plan
 
-1. Write **Requirements** only; leave Design and Tasks as placeholders. Save the file.
-2. Pause and ask: "Please review the requirements above. Are they accurate and complete? Should I proceed to Design?"
-3. On approval, complete **Design**; leave Tasks as a placeholder. Save the file.
-4. Pause and ask: "Please review the design above. Is it accurate and complete? Should I proceed to Tasks?"
-5. On approval, complete **Tasks**.
+Decide if the open questions change the plan's shape.
+
+**Blocking questions** change scope, architecture, data model, or which stories exist. Examples: "Is the invoice check in scope?", "New publisher or reuse the existing cron job?", "Does inactivating a config cancel its scheduled instances?". The plan is also blocked when the ticket has no description or acceptance criteria, and no linked source (parent story, Confluence, Figma) gives them.
+
+- If there is **any** blocking question: **do not write the plan.** Ask only the questions — labeled `Q1`, `Q2`, …, each with your proposed default and the reason. Wait for answers. Then plan.
+- Ask at most ~7 questions per round. Put the most important first.
+- If you must save something, save only a stub file with the metadata and the Open questions table.
+- If the user tells you to go ahead without answers, plan with your proposed defaults. Tag each one `(assumed)` and keep it in Open questions.
+
+**Non-blocking questions** only pick a detail with a safe default (a log message, a minor validation limit). Do not block on them. Use the default, write the plan, and list them in Open questions.
+
+**Label every question.** When you list questions in chat, give each one a label: `Q1`, `Q2`, `Q3`, and so on. Never list questions as plain bullets or unlabeled sentences. Every question must include your proposal: a proposed answer and a short reason. The user can then accept it by label (for example "Q2: yes" or "Q1: accept"). Never ask a question without a proposal.
+
+Use the same labels in chat and in the file. If chat lists questions Q1–Q4, the file's table must have the same Q1–Q4, in the same order.
+
+**After the user answers all blocking questions, start to write the plan at once.** Do not ask again for permission. Do not ask new questions that the answers did not raise. If an answer raises a new blocking question, ask only that question. Put non-blocking gaps in Open questions with a default. When no blocking questions remain, write the whole plan in one pass. If the user explicitly asks for stepplan, save after Requirements and wait for approval before Design. Do the same after Design.
 
 ## Guiding principles
 
-- **Clarify first, plan never until answered.** If the request is too vague or incomplete, ask targeted questions and **wait for answers before writing any plan document**. Guessing produces a confident but wrong plan, which is worse than no plan.
-- **Plan, don't build.** Produce the artifact only. **Do not** write implementation code — the design shows shape and intent, not the finished solution.
-- **Be terse.** Bullets and sentence fragments over prose. The reader wants signal.
+- **Plan, don't build.** Do not write implementation code. Signatures, types, and short snippets that pin a contract are OK.
+- **Be terse.** Bullets and sentence fragments over prose.
 - **Sentence-case headings**, not Title Case.
-- **Surface gaps.** If requirements aren't feasible, or you had to assume something, list it in Unresolved questions. Flagging what's uncertain is as valuable as documenting what's clear.
-- **Think about failure impact.** For each step in the flow, ask: if this step fails (database failure, service failure, ...), what happens to the rest of the flow and system? This check is critical. Do it while designing tasks, not after.
+- **Say each thing once.** Failure behavior goes in the Error handling table only. Do not repeat it in tasks, a risk table, or prose.
+- **Edit, don't rewrite.** After the first write, change the plan with targeted edits. Do not rewrite the whole file to apply answers.
+- **Never present a guess as a requirement.** An untagged rule looks like a fact to the implementer.
 
-## Use other skills as you plan
+## Edge case discovery
 
-Planning well means pulling in domain knowledge you don't hold. Reach for the relevant skill instead of guessing:
+Do this while writing Requirements. Walk the checklist against every story and flow step. Skip categories that clearly do not apply.
 
-- `jira-ticket-analysis` — when the input is a JIRA ticket, to gather requirements and design context first.
-- `docs-seeking` — to confirm current library/framework APIs before you design against them.
-- `test-writing` — to shape the testing strategy and the TDD task ordering.
+**Always answer these three** when the feature writes a status or processes records in a job, queue, or cron. Each one caused a production bug in a past plan. Put each answer in an acceptance criterion, or in Open questions if it is not decided:
+
+- **Retry limit and final state:** which statuses are picked up again? Is `failed` final, or retried? What is the max attempt count, and what stops an endless retry loop?
+- **Guarded status writes:** can a late or duplicate run overwrite a finished status (for example `completed` → `failed`)? Use a conditional update (`WHERE status IN (...)`) or a lock.
+- **Existing rows at deploy:** what happens to rows that exist before release? Backfill, skip, or process? Will the first run after deploy pick up a large old backlog?
+
+General checklist:
+
+- **Input boundaries:** empty, null, zero, negative, max length/size, duplicates, invalid format
+- **State:** entity missing, deleted, disabled, or in an unexpected status; repeated action; out-of-order events
+- **Concurrency and retries:** double submit, two jobs on the same record, retried requests/messages (idempotency)
+- **Time:** timezone, month/year end, cutoff reached mid-flow, job runs late or twice
+- **Access:** unauthorized role, cross-company/tenant data
+- **External dependencies:** timeout, partial response, rate limit, unexpected payload, stale data
+- **Step failure:** for each step, hard stop or soft failure (skip, retry, fallback, log and continue)? Does an earlier step leave partial state that needs rollback? Is the step safe to retry? Record the result in the Design's Error handling table.
+- **Scale:** large lists, pagination, bulk operations, long-running jobs
+- **Money and numbers** (when relevant): rounding, currency, precision, caps
+
+For each edge case:
+
+- **Behavior already defined** by the ticket or codebase → add an acceptance criterion with its source tag.
+- **Behavior not defined** → add it to Open questions with a concrete scenario and your proposed default. Do not pick an answer silently.
+
+Prefer a few high-impact edge cases over a long generic list.
 
 ## Where to write the plan
 
-Write to the path the caller specifies. If none is given, default to `<cwd>/notes/specs/{JIRA_ticket?}-{feature_name}.spec.md` (invent a concise `{feature_name}` if there's no ticket). Report the file path back to the user. In step-by-step mode, save the file after each section so the user reviews the real artifact, not a chat message.
+Write to the path the caller gives. Default: `<cwd>/notes/specs/{JIRA_ticket?}-{feature_name}.spec.md` (invent a short `{feature_name}` if there is no ticket). Report the file path to the user.
 
 ## Plan structure
 
-Single markdown document with three parts: **Requirements** (the "what"), **Design** (the "how"), **Tasks** (the "plan"). In step-by-step mode, later sections stay as placeholders until the earlier ones are approved.
+One markdown file. Sections in this order. Keep these headings, because agents grep for them:
+
+1. Front matter, title, Sources
+2. `## Requirements`
+3. `## Design`
+4. `## Tasks`
+5. `## Open questions`
+6. `## Decisions`
+7. `## Changes after approval` (only when the plan changes after approval)
 
 ### Title and metadata
-
-YAML front matter, then an H1 title based on the feature name:
 
 ```yaml
 ---
@@ -78,145 +119,115 @@ Plan status: [draft | needs review | approved]
 ---
 ```
 
+Set `approved` only when the user approves the plan. Never set it yourself.
+
+Then the H1 title and a short **Sources** list: ticket, parent story, Confluence pages (with version), Figma nodes, related tickets already merged.
+
+### Source tags
+
+Tag each acceptance criterion, and each design fact that is not obvious from the code, with where it comes from:
+
+- `(src: JIRA)`, `(src: parent IMP-123)`, `(src: Confluence)`, `(src: Figma)`, `(src: user)`
+- `(src: code path/to/file.ts)` — an existing behavior you follow
+- `(assumed)` — your guess. Every `(assumed)` item must also appear in Open questions until it is answered.
+
 ### Requirements
 
-#### Functional requirements
-
-Define clear, testable requirements:
-
-- **Introduction:** what the feature is and why it exists
-- **Rationale:** problems solved, benefits, why now
-- **Out of scope:** what this feature will **not** address
-- **Stories:** user stories with acceptance criteria
-  - **User story:** `AS A [role], I WANT [feature], SO THAT [benefit]`
-  - **Acceptance criteria (EARS):** `WHEN [trigger], THEN [system] SHALL [action]`
-
-**Example story format:**
+- **Introduction:** what the feature is and why, in 2–4 lines. This is copied into the PR description.
+- **Out of scope:** what this feature will not do.
+- **Stories** with EARS acceptance criteria. Number stories and criteria in order (1, 1.1, 1.2, 2, …). When you add a story later, append it at the end or renumber — do not leave numbers out of order.
+- **Constraints** (optional): only real limits, such as a lock, a performance target, or a security rule. Skip generic categories.
 
 ```markdown
-### 1. Token refresh utility
+### 1. Token refresh
 
 **Story:** AS a backend service, I WANT to refresh access tokens automatically, SO THAT upstream calls remain authenticated.
 
-- **1.1. Refresh on expiry**
+- **1.1. Refresh on expiry** (src: JIRA)
   - _WHEN_ a request is made and the token is expired,
   - _THEN_ the system _SHALL_ fetch a new token and retry once
-- **1.2. Propagate failures**
+- **1.2. Propagate failures** (assumed)
   - _WHEN_ token refresh fails,
   - _THEN_ the system _SHALL_ return a typed error with cause
 ```
 
-#### Non-functional requirements
-
-Include only those that apply — don't pad with irrelevant categories:
-
-- **Performance:** response time, throughput, resource usage
-- **Scalability:** handling growth in users/data
-- **Security:** authentication, authorization, data protection
-- **Usability:** user experience, accessibility
-- **Maintainability:** code quality, documentation, testing
-
 ### Design
 
-#### Technical design
+- **Overview:** approach and boundaries, 3–8 bullets. Name the existing feature you copy patterns from.
+- **Files:** a table with status (new / changed / removed) and path. Paths must follow the repo layout you found in Step 1. List every test file you plan, and only those you will build.
+- **Contracts:** API route and payloads, queue name and message shape, env vars (with the repo's prefix), cache keys (with the repo's prefix). Skip what does not apply.
+- **Components:** for each main function or class: location, signature, and key steps as bullets. Signatures only, no bodies.
+- **Data models:** types, schema or migration changes, tables read and written.
+- **Error handling:** one table. This is the only place for failure behavior.
 
-A practical design covering:
+  | Step / risk | Failure | Behavior | Hard stop / soft | Leaves partial state? |
+  | ----------- | ------- | -------- | ---------------- | --------------------- |
 
-- **Overview:** high-level approach and boundaries
-- **Files:** new / changed / removed, with paths the implementer can act on
-- **Data flow:** how data moves through the system (include when it crosses more than ~3 components). Use a mermaid diagram.
-- **Component graph:** how components interact — mermaid diagram (new=green, changed=yellow, removed=red)
-- **Data models:** types / interfaces / schemas / data structures
-- **Error handling:** typed errors, wrapping, logging
-- **Testing strategy:** what to test and at what level (unit / integration), plus the command to run each test file. Match the target repo's stack and test conventions — invoke the `test-writing` skill to design the cases rather than assuming a framework.
+  Add a row for each real risk that is not a step failure (for example, a race between two jobs), with its mitigation in Behavior.
 
-**Example component format** (illustrative — TypeScript; use the target repo's language and layout):
+- **Rollout** (optional): what must happen at deploy time. Migration order, new env vars or config in the deploy repo, feature flag, backfill or handling of existing rows, deploy order across services. Skip it if nothing applies.
 
-````markdown
-#### TokenRefresher
-
-- **Location**: `src/token/TokenRefresher.ts`
-- Refreshes tokens using a provided `AuthClient`.
-- Retries once on recoverable errors.
-
-```ts
-export interface AuthClient {
-  refresh(refreshToken: string): Promise<TokenPair>;
-}
-
-export async function ensureFreshToken(
-  store: TokenStore,
-  auth: AuthClient,
-  now = Date.now(),
-): Promise<TokenPair>;
-```
-````
-
-**Example component graph:**
-
-```mermaid
-graph TD
-  A[TokenStore.ts]:::changed --> B[TokenRefresher.ts]:::new
-  B --> C[AuthClient.ts]:::new
-  classDef new fill:#e6ffed,stroke:#34d058,color:#000;
-  classDef changed fill:#fff5b1,stroke:#d4b106,color:#000;
-  classDef removed fill:#ffeef0,stroke:#d73a49,color:#000;
-```
-
-#### Risk assessment
-
-Identify the real risks and how you'd mitigate each:
-
-```markdown
-| Risk                                     | Likelihood | Impact | Mitigation                                                   |
-| ---------------------------------------- | ---------- | ------ | ------------------------------------------------------------ |
-| Webhook replay causing duplicate signals | Medium     | Low    | Idempotency check via `charge_id` + `event_type` combination |
-| Temporal workflow not found              | Medium     | Low    | Catch error, log first, return 200 to Omise                  |
-| Database connection failure              | Low        | High   | Return 200 to prevent Omise retries, alert on errors         |
-```
+- **Diagram** (optional): one mermaid sequence diagram, only when the flow crosses 3 or more services or queues. No component graph.
+- **Testing strategy:** cases per test file (unit / integration) and the exact command to run each file. Match the repo's test layout and conventions; use `test-writing` to design the cases.
 
 ### Tasks
 
-A detailed implementation checklist:
-
-- Numbered, grouped by component/feature
-- TDD-first ordering — write the test, then the code, with tests placed immediately after their related code task
-- Reference the specific requirements each task satisfies (e.g. `fulfills Req 1.1`)
-- Actionable and incremental
-- **Failure impact:** for each task that is a load-bearing step in the flow (a step later tasks or the running system depend on), add a `Failure impact:` line stating what breaks downstream if this step fails at runtime — blocked flow, partial state, needs rollback, silent bad data, etc. Skip this line for low-stakes tasks (e.g. pure test files, docs) where failure is self-contained.
-
-If the work parallelizes, split into two phases:
-
-1. **Parallel phase** — tasks up to 4 independent subagents can do concurrently with no shared state/files.
-2. **Final phase** — integration and follow-ups that must come after the parallel phase.
-
-**Example tasks format:**
+- Grouped by letter (A, B, C…), numbered inside the group (A.1, A.2). The letters are the work order.
+- TDD order: test task, then the code task it covers.
+- Each task names its file(s) and the Req numbers it fulfills: `(fulfills Req 1.1, 1.2)`.
+- If a task is in another repo, name the repo: `**[account-api]** Add permission action ...`.
+- One line per task, plus at most 2 sub-bullets. Do not repeat design detail; point to the Design section.
+- End with a task to run lint and tests for changed files only.
 
 ```markdown
-### 1. Token storage
+### A. Token storage
 
-- [ ] 1.1. **Create interface:** Add `src/token/TokenStore.ts` (fulfills Req 1.1)
-  - Define `TokenPair`, `TokenStore` interfaces
-  - Failure impact: if the store misbehaves, every downstream token read/write fails; no other component can authenticate
-- [ ] 1.2. **Write tests:** Add `test/TokenStore.test.ts` (fulfills Req 1.1)
-  - Null when empty, set/get, clear
+- [ ] A.1. **Write tests:** `test/token-store.test.ts` (fulfills Req 1.1)
+- [ ] A.2. **Add store:** `src/token/token-store.ts` — `TokenPair`, `TokenStore` (fulfills Req 1.1)
 
-### 2. Token refresh logic
+### B. Token refresh
 
-- [ ] 2.1. **Create refresher:** Add `src/token/TokenRefresher.ts` (fulfills Req 1.1, 1.2)
-  - `ensureFreshToken(store, auth, now)`
-  - Failure impact: refresh failure leaves the stale token in place; upstream calls keep failing until the caller retries or surfaces the typed error
-- [ ] 2.2. **Write tests:** Add `test/TokenRefresher.test.ts` (fulfills Req 1.1, 1.2)
-  - Refresh on expiry, return valid, error propagation
+- [ ] B.1. **Write tests:** `test/token-refresher.test.ts` (fulfills Req 1.1, 1.2)
+- [ ] B.2. **Add refresher:** `src/token/token-refresher.ts` — `ensureFreshToken` (fulfills Req 1.1, 1.2)
 ```
 
-### Unresolved questions
+### Open questions
 
-| No  | Question        | Priority        | How to solve                          |
-| --- | --------------- | --------------- | ------------------------------------- |
-| 1   | [Question text] | High/Medium/Low | Ask user, then fill once user answers |
-| 2   | [Question text] | High/Medium/Low | Ask user, then fill once user answers |
+Questions not yet answered. Every `(assumed)` item and every undecided edge case goes here.
 
-## Tips
+| No  | Type      | Question / scenario | Proposed default | Blocking? |
+| --- | --------- | ------------------- | ---------------- | --------- |
+| Q1  | Scope     | …                   | …                | Yes       |
+| Q2  | Edge case | …                   | …                | No        |
 
-- Update `Plan status` in the metadata as you progress: draft → needs review → approved. Only mark **approved** once every unresolved question is resolved.
+When a question is answered, move it to Decisions. Then edit the affected Req, design, and tasks, and remove the `(assumed)` tag where the answer confirms it.
+
+### Decisions
+
+Answered questions, kept so reviewers know why the plan looks this way.
+
+| No  | Question | Answer | Affects           |
+| --- | -------- | ------ | ----------------- |
+| Q1  | …        | …      | Req 2.1, Task C.2 |
+
+Keep the original question labels so they match the chat history.
+
+### Changes after approval
+
+Add this section only when the plan changes after `Plan status: approved` — for example, the user changes the design during implementation, or a review finds a gap. Append entries; do not rewrite earlier ones. Also edit the affected sections so the plan stays the source of truth. If `cook` recorded overrides in `overrides.md`, copy them here when the work is done.
+
+```markdown
+- 2026-11-05: Queue renamed to `init-workflow-transaction` (src: user). Affects Contracts, Task F.1.
+```
+
+## Final check
+
+Before you hand the plan back:
+
+- Every `(assumed)` tag is in Open questions.
+- Every Req is covered by at least one task.
+- Every test file in Files has a task, and no task names a file that is not in Files.
+- Every path in Files follows the repo layout from Step 1.
+- Question labels in chat match the file.
+- The plan is under ~15 KB.
+- `Plan status` is correct: draft → needs review → approved. **Approved** needs user approval and no blocking rows in Open questions.

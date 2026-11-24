@@ -1,5 +1,5 @@
-node_modules
 __pycache__
 .env
+.env.dev
+.env.staging
 .zshrc
-.npmrc
