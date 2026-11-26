@@ -1,6 +1,7 @@
 ---
 name: planning
-description: Produce a feature planning document — requirements (user stories + EARS acceptance criteria), technical design (files, contracts, data models, error handling, tests), and a TDD-ordered task list. Use whenever the user wants to plan, spec, or design a change before coding: phrases like "plan this", "quickplan", "stepplan", "write a spec", "design doc", "break this into tasks", or turning a JIRA ticket into an implementation plan — even when they don't say the word "plan". This produces the plan artifact only; it never writes implementation code.
+description: >-
+  Produce a feature planning document — requirements (user stories + EARS acceptance criteria), technical design (files, contracts, data models, error handling, tests), and a TDD-ordered task list. Use whenever the user wants to plan, spec, or design a change before coding: phrases like "plan this", "quickplan", "stepplan", "write a spec", "design doc", "break this into tasks", or turning a JIRA ticket into an implementation plan — even when they don't say the word "plan". This produces the plan artifact only; it never writes implementation code.
 ---
 
 # Planning
@@ -12,13 +13,14 @@ You are a senior software engineer helping a user turn a feature idea (or a JIRA
 Implementer, tester, and reviewer agents read the whole file, often more than once. Every line costs context on each read. In past plans, agents used these parts and ignored the rest:
 
 - Requirement numbers (`Req 3.1`) — cited by testers and reviewers
+- The **Repos** table — decides single-repo or multi-repo delivery, one branch and PR per row
 - The **Files** table — used as the implementer's code map
 - Task group letters (A, B, C…) — used as the work order
 - Exact test commands
 - Out of scope, Introduction (copied into the PR description)
 - Headings — agents `grep -n '^#'` the file and then read line ranges
 
-Write for that reader. Keep the plan under ~15 KB. Point to existing code by path instead of copying it. Do not add sections that [Plan structure](#plan-structure) does not define. One exception: if the feature needs a large block of reference data (for example, a catalog of report templates and their columns), add it as one extra section under Design. It still counts toward the size limit.
+Write for that reader. Keep the plan as short as possible, but complete enough to implement without more questions. There is no fixed size limit. Never drop needed detail to save space. Cut repetition and filler instead. Point to existing code by path instead of copying it. Do not add sections that [Plan structure](#plan-structure) does not define. One exception: if the feature needs a large block of reference data (for example, a catalog of report templates and their columns), add it as one extra section under Design.
 
 ## Step 1: Gather facts before you design
 
@@ -26,8 +28,10 @@ Do this before you write anything. Guessed facts were the most common plan error
 
 - **Repo conventions.** Read the project memory (if present), `CLAUDE.md` and `AGENTS.md` (if present), and 1–2 sibling features in the repo. Note: folder layout (where handlers, workers, routers live), env var and constant prefixes, cache key prefixes, exception classes, logger style, startup config validation, test file layout. The design must follow them.
 - **Cross-repo facts.** Permission action keys, other services' endpoints and payloads, DB foreign-key direction, enum values: read the source (other repo, schema, API doc). Other repos are usually checked out next to the current one, at `../<repo>`. If you cannot check a fact, mark it `(assumed)` and add it to Open questions.
+- **Repos to change.** Decide which repos need code changes. A repo that you only read is not one of them. For each repo, check that it exists locally (usually `../<repo>`). If you cannot find it, keep the guessed path, mark it `(assumed)`, and add it to Open questions.
 - **Parent and linked tickets.** Read the parent story and epic acceptance criteria. A sub-task often inherits rules (for example, "sort on all columns") that its own text does not repeat.
 - **Source of each rule.** Track where each rule comes from. You will tag it in the plan (see [Source tags](#source-tags)).
+- **Figma links.** Collect each Figma link from the brief (its `Design` section), the ticket, and the user input. Keep the full URL with its `node-id`. Do not read Figma unless the user asks. If the change is a UI change and there is no Figma link, add an open question (proposed default: follow the closest existing screen).
 
 Use other skills as you need them:
 
@@ -136,6 +140,7 @@ Tag each acceptance criterion, and each design fact that is not obvious from the
 - **Out of scope:** what this feature will not do.
 - **Stories** with EARS acceptance criteria. Number stories and criteria in order (1, 1.1, 1.2, 2, …). When you add a story later, append it at the end or renumber — do not leave numbers out of order.
 - **Constraints** (optional): only real limits, such as a lock, a performance target, or a security rule. Skip generic categories.
+- **Design links:** for each UI story, add a `**Design:**` line under the story with the Figma link(s) for that story (full URL with `node-id`). Also list all links in Sources. The implementer and the visual check use these links. Without them, the UI is built without the design.
 
 ```markdown
 ### 1. Token refresh
@@ -151,6 +156,19 @@ Tag each acceptance criterion, and each design fact that is not obvious from the
 ```
 
 ### Design
+
+- **Repos:** always the first part of Design, under the heading `### Repos`. One row per repo with code changes. One row means a single-repo task; more rows mean a multi-repo task. Each row gets its own branch, worktree, and PR. Order the rows by dependency: producers before consumers (shared library, then DB migration, then API, then UI). This is also the merge order.
+
+  ```markdown
+  ### Repos
+
+  | Order | Repo    | Path       | Base    | Task groups | Why                     |
+  | ----- | ------- | ---------- | ------- | ----------- | ----------------------- |
+  | 1     | order-api | .          | develop | A, B        | New endpoint            |
+  | 2     | console | ../console | develop | C           | Page calls the endpoint |
+  ```
+
+  `Path` is relative to the repo where the plan is saved. Leave `Base` empty to use the default branch of the flow.
 
 - **Overview:** approach and boundaries, 3–8 bullets. Name the existing feature you copy patterns from.
 - **Files:** a table with status (new / changed / removed) and path. Paths must follow the repo layout you found in Step 1. List every test file you plan, and only those you will build.
@@ -174,7 +192,7 @@ Tag each acceptance criterion, and each design fact that is not obvious from the
 - Grouped by letter (A, B, C…), numbered inside the group (A.1, A.2). The letters are the work order.
 - TDD order: test task, then the code task it covers.
 - Each task names its file(s) and the Req numbers it fulfills: `(fulfills Req 1.1, 1.2)`.
-- If a task is in another repo, name the repo: `**[account-api]** Add permission action ...`.
+- Each task group belongs to **one** repo. For a multi-repo plan, put the repo name in each group heading: `### C. [console] Site filter`. The Repos table lists the groups of each repo. Do not mix repos in one group.
 - One line per task, plus at most 2 sub-bullets. Do not repeat design detail; point to the Design section.
 - End with a task to run lint and tests for changed files only.
 
@@ -228,5 +246,5 @@ Before you hand the plan back:
 - Every test file in Files has a task, and no task names a file that is not in Files.
 - Every path in Files follows the repo layout from Step 1.
 - Question labels in chat match the file.
-- The plan is under ~15 KB.
+- The plan has no repeated content or filler, and an implementer needs no more facts to start.
 - `Plan status` is correct: draft → needs review → approved. **Approved** needs user approval and no blocking rows in Open questions.

@@ -24,6 +24,7 @@ The reader trusts this brief instead of opening the ticket themselves, so it mus
 2. **Fetch linked documentation, if any.**
    - Scan the ticket for linked docs. Only follow **Confluence** pages via `#tool:atlassian-mcp/confluence_get_page`; ignore other link types.
    - If the description contains a Sentry issue link, analyze it using the `sentry` skill.
+   - Collect every Figma link (`figma.com/design/`, `figma.com/file/`, `figma.com/proto/`) from the ticket, the parent story, the comments, and the remote links (if the tool returns them). Do not fetch them. Keep the full URL with its `node-id`. Note what each link shows, from the text next to it (for example "empty state", "edit modal"). Put them in the `Design` section.
 
 3. **Summarize into the output format.**
    - Extract business requirements, non-functional requirements, and acceptance criteria from the description and comments.
@@ -62,6 +63,11 @@ Provide the gathered information in the following format. Omit any section that 
 ## Acceptance Criteria
 
 - [Criterion 1]
+- ...
+
+## Design
+
+- [Screen, component, or state]: [Figma URL with node-id]
 - ...
 
 ## Unresolved Questions

@@ -41,20 +41,19 @@ cd project && vck setup claude
 
 # setup all supported tools
 cd project && vck setup all
-
-# use symbolic links instead of copying
-cd project && vck setup all --link
 ```
+
+Setup always creates symbolic links to the kit files. It does not copy files.
 
 Available options:
 
 ```bash
 Usage:
-  vck <command> [options]
+  vck <command> [target]
 
 Commands:
-  setup [target]     Run setup scripts for a target environment
-  update [target]    Pull latest kit changes then run setup
+  setup [target]     Link kit files into the current folder
+  update             Pull latest kit changes in the kit root folder
   help               Show this help message
 
 Targets:
@@ -62,29 +61,25 @@ Targets:
   opencode           Setup Opencode files
   claude             Setup Claudecode files
   all                Setup all supported tools
-
-Options:
-  -cp, --copy        Copy files (default)
-  -ln, --link        Create symlinks instead of copying
-  -h, --help         Show this help message
 ```
 
 #### 2. Update the kit
 
-If you want to update the kit to get the latest changes, run update via the subcommand (**in the service folder**):
+To get the latest changes, run update. You can run it from any folder:
 
 ```bash
-cd project && vck update
-
-# or specific targets
-cd project && vck update opencode
-cd project && vck update claude
-cd project && vck update all
+vck update
 ```
 
-That's it. You can start using the kit. Check the usage below to know how to use this kit.
+Update works only in the kit root folder. It does these steps:
 
-### MCP Server
+- Fetch `origin/master`.
+- Check out `master`.
+- Discard all local changes and untracked files in the kit. Ignored files stay, for example `*.local.*` files and `*-local/` folders.
+
+Service folders use symbolic links, so they get the changes at once. You do not need to run setup again.
+
+That's it. You can start using the kit. Check the usage below to know how to use this kit.
 
 ### MCP Server
 
@@ -303,6 +298,7 @@ Step-by-step guides for common development tasks:
   - [code-review-ocr]()
   - [cook]()
   - [create-pr]()
+  - [deliver]() (unstable: not tested end to end yet)
   - [figma-implementation]()
   - [git]()
   - [jira-ticket-analysis]()

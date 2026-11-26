@@ -1,5 +1,5 @@
 const { execSync } = require("child_process");
-const { readFileSync, symlinkSync } = require("fs");
+const { existsSync, readFileSync, symlinkSync } = require("fs");
 const os = require("os");
 const path = require("path");
 
@@ -46,9 +46,34 @@ const checkBranchCheckouted = (branch) => {
   return false;
 };
 
+// Root of the main repo. This is also correct when the command runs inside a linked worktree.
+const getMainRepoRoot = () => {
+  const res = git("rev-parse --path-format=absolute --git-common-dir");
+  if (!res.success) {
+    console.error("Failed to find the main repo root:", res.error);
+    process.exit(1);
+  }
+  return path.dirname(res.data);
+};
+
+// Default: <parent of repo>/<repo name>-<branch>. With --worktree-root: <root>/<branch>.
+const getWorktreeDir = (repoRoot, featureBranch, worktreeRoot) => {
+  const branchSlug = featureBranch.replace(/[^\w-]/g, "-");
+  if (worktreeRoot) {
+    return path.resolve(worktreeRoot, branchSlug);
+  }
+  return path.join(
+    path.dirname(repoRoot),
+    `${path.basename(repoRoot)}-${branchSlug}`,
+  );
+};
+
 const linkWorktreeInclude = (sourceDir, targetDir) => {
-  // read .worktreeinclude
   const includeFile = path.join(os.homedir(), ".config", "vscode-copilot-kit", ".worktreeinclude");
+  if (!existsSync(includeFile)) {
+    console.log(`No ${includeFile} found. Skip links.`);
+    return;
+  }
   const content = readFileSync(includeFile, "utf-8");
   const lines = content
     .split("\n")
@@ -58,6 +83,9 @@ const linkWorktreeInclude = (sourceDir, targetDir) => {
   for (const line of lines) {
     const sourcePath = path.join(sourceDir, line);
     const targetPath = path.join(targetDir, line);
+    if (!existsSync(sourcePath)) {
+      continue;
+    }
 
     // create symlink
     try {
@@ -87,17 +115,19 @@ const createWorktree = (featureBranch, baseBranch, worktreeRoot) => {
   // check if branch exists
   const branchExists = checkBranchExists(featureBranch);
 
-  // create worktree
-  const branchDir = path.join(
-    worktreeRoot,
-    featureBranch.replace(/[^\w-]/g, "-"),
-  );
+  const repoRoot = getMainRepoRoot();
+  const branchDir = getWorktreeDir(repoRoot, featureBranch, worktreeRoot);
+  if (existsSync(branchDir)) {
+    console.error(`Path ${branchDir} already exists.`);
+    process.exit(1);
+  }
 
   let res;
   if (branchExists) {
     res = git(`worktree add ${branchDir} ${featureBranch}`);
   } else {
-    res = git(`worktree add -b ${featureBranch} ${branchDir} ${baseBranch}`);
+    // No upstream, so a plain "git push" cannot push to the base branch.
+    res = git(`worktree add --no-track -b ${featureBranch} ${branchDir} ${baseBranch}`);
   }
 
   if (!res.success) {
@@ -105,8 +135,7 @@ const createWorktree = (featureBranch, baseBranch, worktreeRoot) => {
     process.exit(1);
   }
 
-  // read .worktreeinclude and then do link
-  linkWorktreeInclude(process.cwd(), branchDir);
+  linkWorktreeInclude(repoRoot, branchDir);
 
   console.log(`Worktree for branch ${featureBranch} created at ${branchDir}`);
 };
@@ -151,7 +180,7 @@ const main = () => {
   let baseBranch = "develop";
   let featureBranch = "";
 
-  let worktreeRoot = ".worktrees";
+  let worktreeRoot = "";
   let action = "create";
   let path = "";
 
@@ -173,11 +202,6 @@ const main = () => {
 
   if (action === "create" && !featureBranch) {
     console.error("Please provide feature branch." + usage);
-    process.exit(1);
-  }
-
-  if (!worktreeRoot) {
-    console.error("Please provide worktree root." + usage);
     process.exit(1);
   }
 

@@ -42,8 +42,11 @@ node skills/worktree/scripts/worktree.js --action=create --branch=<branch_name> 
 
 Where:
 - `branch_name` is the name of the branch to be created for the worktree.
-- `path_to_worktree_root` (optional) is the path where the new worktree will be created. By default, it is `<cwd>/.worktrees/<branch_name>`. Only specify this if user asks.
-- `base` (optional) is the name of the base branch from which the new branch will be created. By default, it is `develop`.
+- `path_to_worktree_root` (optional) is the folder where the new worktree will be created, as `<path_to_worktree_root>/<branch_slug>`. Only specify this if user asks.
+- By default, the worktree is created next to the main repo folder: `<parent of repo>/<repo name>-<branch_slug>`. `<branch_slug>` is the branch name with each `/` (and other special characters) changed to `-`. Example: repo `/work/order-api`, branch `feat/IMP-123` → `/work/order-api-feat-IMP-123`. This is the same when you run the command inside another worktree.
+- `base` (optional) is the name of the base branch from which the new branch will be created. By default, it is `develop`. Use `origin/<branch>` to start from the latest remote state (run `git fetch origin` first). The new branch has no upstream.
+- The script fails if the branch is already checked out in a worktree, or if the target path already exists.
+- The script links the files listed in `~/.config/vscode-copilot-kit/.worktreeinclude` (for example `node_modules`, `.env`) from the main repo. It skips an entry that does not exist in the main repo. If that file is missing, it skips all links.
 
 Eg:
 
@@ -69,7 +72,7 @@ Where:
 Eg:
 
 ```bash
-node skills/worktree/scripts/worktree.js --action=remove --path=/Users/<username>/.worktrees/feature/new-feature
+node skills/worktree/scripts/worktree.js --action=remove --path=/Users/<username>/work/order-api-feature-new-feature
 ```
 
 If you are not sure about the path of the worktree to be removed, you can use the `list` action to find it first.

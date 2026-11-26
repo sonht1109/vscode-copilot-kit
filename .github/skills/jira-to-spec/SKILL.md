@@ -18,6 +18,9 @@ description: "Create a detailed project specification based on JIRA ticket"
 
 - **JIRA_ticket**: The JIRA ticket ID
 
+   Tell the agent to keep all Figma links (see its `Design` section).
+   If the user gives Figma links in the input, add them to the requirements too.
+
 2. Load and use the `/planning` skill to make the specification. Follow its steps in order: gather facts, then ask blocking questions, then write.
 3. If the planning skill finds blocking questions, ask them and stop. Do not write the full specification until the user answers. After the user answers all blocking questions, start to write the specification at once. Do not ask for permission again.
 4. Create a detailed specification based on the gathered requirements and answers. Output then must be stored at `<cwd>/notes/specs/{JIRA_ticket?}-{feature_name}.spec.md` (invent `{feature_name}` if missing). Provide the file path to the generated specification to user.

@@ -9,17 +9,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="$(pwd)"
 
 # Parse command-line arguments
-USE_LINK=false
 USE_ALL=false
 
 for arg in "$@"; do
   case "$arg" in
-    -ln|--link)
-      USE_LINK=true
-      ;;
-    -cp|--copy)
-      USE_LINK=false
-      ;;
     -a|--all)
       USE_ALL=true
       ;;
@@ -28,8 +21,6 @@ for arg in "$@"; do
       echo ""
       echo "Options:"
       echo "  [blank]        Setup for VSCode Copilot"
-      echo "  -cp, --copy    Copy files instead of linking (default)"
-      echo "  -ln, --link    Create symbolic links instead of copying"
       echo "  -a,  --all     Also run setup-claude.sh and setup-opencode.sh"
       echo "  -h, --help     Show this help message"
       exit 0
@@ -69,15 +60,7 @@ TO_REMOVE_ITEMS=(
 
 echo -e "\n🚀🚀🚀 Setting up Copilot ...\n"
 
-if [[ "$USE_LINK" == true ]]; then
-  echo "Creating symlinks for Github configuration files..."
-  MODE_MSG="Linked"
-  MODE_EMOJI="🔗"
-else
-  echo "Copying Github configuration files..."
-  MODE_MSG="Copied"
-  MODE_EMOJI="📋"
-fi
+echo "Creating symlinks for Github configuration files..."
 
 # Create temporary directory for backing up *.local.* files
 TMP_BACKUP_DIR=$(mktemp -d)
@@ -128,12 +111,8 @@ for item in "${INCLUDE_ITEMS[@]}"; do
     continue
   fi
 
-  if [[ "$USE_LINK" == true ]]; then
-    ln -s "$SRC_PATH" "$DEST_PATH"
-  else
-    cp -r "$SRC_PATH" "$DEST_PATH"
-  fi
-  echo "$MODE_EMOJI $MODE_MSG: $item"
+  ln -s "$SRC_PATH" "$DEST_PATH"
+  echo "🔗 Linked: $item"
 done
 
 chmod +x .github/scripts/hooks/*.sh
@@ -175,11 +154,7 @@ echo -e "\n✅ Done Copilot\n"
 
 # If --all is passed, also run setup-claude.sh and setup-opencode.sh
 if [[ "$USE_ALL" == true ]]; then
-  LINK_FLAG=""
-  if [[ "$USE_LINK" == true ]]; then
-    LINK_FLAG="--link"
-  fi
   echo ""
   echo "Running additional setup scripts..."
-  bash "$SCRIPT_DIR/setup-claude.sh" $LINK_FLAG && bash "$SCRIPT_DIR/setup-opencode.sh" $LINK_FLAG
+  bash "$SCRIPT_DIR/setup-claude.sh" && bash "$SCRIPT_DIR/setup-opencode.sh"
 fi

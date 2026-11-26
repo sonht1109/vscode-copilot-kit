@@ -11,22 +11,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="$(pwd)"
 
 # Parse command-line arguments
-USE_LINK=false
 
 for arg in "$@"; do
   case "$arg" in
-    -ln|--link)
-      USE_LINK=true
-      ;;
-    -cp|--copy)
-      USE_LINK=false
-      ;;
     -h|--help)
       echo "Usage: ./setup-claude.sh [options]"
       echo ""
       echo "Options:"
-      echo "  -cp, --copy    Copy files instead of linking (default)"
-      echo "  -ln, --link    Create symbolic links instead of copying"
       echo "  -h, --help     Show this help message"
       exit 0
       ;;
@@ -64,15 +55,7 @@ TO_REMOVE_ITEMS=(
   ".agentignore"
 )
 
-if [[ "$USE_LINK" == true ]]; then
-  echo "Creating symlinks for Claude configuration files..."
-  MODE_MSG="Linked"
-  MODE_EMOJI="🔗"
-else
-  echo "Copying Claude configuration files..."
-  MODE_MSG="Copied"
-  MODE_EMOJI="📋"
-fi
+echo "Creating symlinks for Claude configuration files..."
 
 # Create temporary directory for backing up *.local.* files and *-local/ folders
 TMP_BACKUP_DIR=$(mktemp -d)
@@ -123,12 +106,8 @@ for item in "${INCLUDE_ITEMS[@]}"; do
     continue
   fi
 
-  if [[ "$USE_LINK" == true ]]; then
-    ln -s "$SRC_PATH" "$DEST_PATH"
-  else
-    cp -r "$SRC_PATH" "$DEST_PATH"
-  fi
-  echo "$MODE_EMOJI $MODE_MSG: $item"
+  ln -s "$SRC_PATH" "$DEST_PATH"
+  echo "🔗 Linked: $item"
 done
 
 bash $SCRIPT_DIR/setup-config.sh

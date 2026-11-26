@@ -8,6 +8,9 @@ description: "Create a pull request for the changes made in the codebase. User h
 - $target_branch: The target branch for the PR. If not provided, use `develop`
 - $requirement: (optional) The requirement or context for the PR. If provided, no need to analyze JIRA ticket to get requirement.
 - $jira_ticket: (optional) The related JIRA ticket. If provided, it may start with IMP- or IOS-. If user doenst not provide, check current branch name, it might have.
+- $test_results: (optional) Paths to test result files from an earlier step (for example from `cook`). If provided, use them as the test evidence. Do not run the same tests again.
+- $watch: (optional) `true` or `false`. Default `true`. If `true`, do step 9 after the PR is created. If `false`, stop after step 8.
+- $pr_url: (optional) The URL of a PR that already exists. If provided, do only step 9 for this PR (watch mode). Skip steps 1 to 8.
 
 ## Core Guidelines
 
@@ -19,6 +22,7 @@ description: "Create a pull request for the changes made in the codebase. User h
 6. Prepare PR title and description
 7. Create the Pull Request
 8. Provide PR link to the user
+9. Watch the PR: assess and fix review comments, until the PR is mergeable. Do not merge.
 
 ## Detailed steps
 
@@ -29,7 +33,7 @@ Analyze the most recent code changes made in the repository.
 1.1. Stage all changes:
 
 ```bash
-git add -A && \
+git add -A -- . ':(exclude)notes/' && \
 echo "=== STAGED FILES ===" && \
 git diff --cached --stat && \
 echo "=== METRICS ===" && \
@@ -53,7 +57,7 @@ git diff <target_branch>..HEAD | head -500
 
 ### 2. Understand requirements
 
-If requirement is provided, use it to understand the context of the changes. Otherwise, try to extract JIRA ticket from current branch name. If JIRA tickets is found, delegate to `jira-ticket-analyzer` agent to get ticket details. Provide argument to the agent:
+If requirement is provided, use it to understand the context of the changes. Otherwise, try to extract JIRA ticket from current branch name. If JIRA tickets is found, delegate to a subagent that uses the `jira-ticket-analysis` skill to get ticket details. If you cannot start a subagent, load the skill and do it yourself. Provide argument to the agent:
 
 - **JIRA_ticket**: The JIRA ticket ID.
 
@@ -64,8 +68,10 @@ If requirement is provided, use it to understand the context of the changes. Oth
 If there are any uncommitted changes in the working directory, use the #tool:execute to commit those changes before creating the PR. Run command:
 
 ```bash
-git add . && git commit -m "<commit_message>"
+git add -A -- . ':(exclude)notes/' && git commit -m "<commit_message>"
 ```
+
+Do not commit files under `notes/`. They are agent work files (specs, reports).
 
 ### 4. Rebase the branch onto the target branch
 
@@ -141,6 +147,8 @@ Where test_results is the test evidence for this PR. See "Test results section" 
 #### Test results section
 
 Show the best evidence that the change works. Prefer real test results over unit test results.
+
+If `$test_results` is provided, take the evidence from those files first. Run a test yourself only to add a real test result that the files do not have.
 
 Order of preference:
 
@@ -244,10 +252,178 @@ Delete `/tmp/pr_images/` after the PR is created.
 
 ### 8. Provide PR link to the user
 
-After creating the pull request, provide the link to the user along with a brief summary of the changes made in the PR.
+After creating the pull request, provide the link to the user along with a brief summary of the changes made in the PR. Then go to step 9. Tell the user that you will watch the PR for comments and checks.
+
+### 9. Watch the PR until it is mergeable
+
+Skip this step if `$watch` is `false`.
+
+A call of this skill is a clear request from the user to commit, push, and reply to review threads on this PR in this step. It is not a request to merge. **Never merge the PR.** Do not approve it. Do not change its base branch, title, or reviewers.
+
+#### 9.1. Prepare
+
+1. Get the PR number, owner, and repo:
+
+```bash
+gh pr view <pr> --json number,url,headRefName,baseRefName,state -q '.'
+gh repo view --json owner,name -q '.owner.login + "/" + .name'
+gh api user -q .login
+```
+
+2. Make sure that the current branch is the PR head branch (`headRefName`). If not, stop and tell the user. Do not switch branches without approval.
+3. Get the requirement. Use `$requirement` or the JIRA details from step 2. In watch mode (`$pr_url`), read the PR body ("Business Requirements"). If the body has a JIRA ticket, get its details as in step 2.
+4. Open the state file `notes/pr-watch/<pr_number>.json`. Make it if it does not exist:
+
+```json
+{ "handled": { "<comment_id>": "fixed|rejected|asked" }, "tries": { "<comment_id>": 0 }, "ci_reruns": {}, "last_sig": "" }
+```
+
+Use it to skip comments that are already handled. Do not commit it (`notes/` is not committed).
+
+#### 9.2. Wait for a change
+
+Use the same wait method as the Claude Code `/ship` and `/steward` commands. Do not poll in the foreground. Start a background watcher that ends when the PR changes. The tool wakes you when it ends.
+
+The watcher polls the PR every 60 seconds and prints one line when the PR changes:
+
+```bash
+pr=<pr_number>; prev='<last_sig>'
+while :; do
+  sig=$(gh pr view $pr --json state,mergeable,mergeStateStatus,reviewDecision,headRefOid,comments,reviews,statusCheckRollup \
+    -q '[.state,.mergeable,.mergeStateStatus,(.reviewDecision // ""),.headRefOid,(.comments|length),(.reviews|length),([.statusCheckRollup[]?|(.conclusion // .status // .state // "")]|join(","))]|join("|")')
+  [ -n "$sig" ] && [ "$sig" != "$prev" ] && { echo "CHANGED $sig"; exit 0; }
+  sleep 60
+done
+```
+
+How to run it:
+
+- **Claude Code**: run the watcher with `Monitor` (or `Bash` with `run_in_background`). You are woken when it prints `CHANGED`. Also set a fallback wake-up with `ScheduleWakeup` (1800 seconds) in case the watcher stops with no output. On each wake-up, check that the watcher still runs. If not, start it again.
+- **Other tools** (no background feature): run the same loop in the shell with an end time of 5 minutes (`end=$((SECONDS+300))` and `while [ $SECONDS -lt $end ]`). Then run it again.
+
+Rules:
+
+- On the first run, do 9.3 at once. Do not wait. Comments can already exist.
+- Save `sig` as `last_sig` in the state file.
+- After each wake-up, give the user a one-line status (checks, review decision, open threads).
+- Stop the watcher before you push. Start a new one after the push, with the new `last_sig`.
+
+#### 9.3. Read the PR status
+
+```bash
+gh pr view <pr> --json state,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup
+```
+
+Get the unresolved review threads:
+
+```bash
+gh api graphql -F owner=<owner> -F repo=<repo> -F n=<pr_number> -f query='
+query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){
+  reviewThreads(first:100){nodes{id isResolved isOutdated path line
+    comments(first:50){nodes{databaseId author{login} body url createdAt}}}}}}}'
+```
+
+Get the general comments and the review bodies:
+
+```bash
+gh api repos/<owner>/<repo>/issues/<pr_number>/comments --paginate -q '.[] | {id, user: .user.login, body, html_url}'
+gh api repos/<owner>/<repo>/pulls/<pr_number>/reviews --paginate -q '.[] | select(.body != "") | {id, user: .user.login, state, body}'
+```
+
+A comment is **new** if all of these are true:
+
+- Its ID is not in `handled`.
+- Its author is not you (the `gh api user` login).
+- It is in an unresolved thread, or it is a general comment or review body that asks for a change or asks a question.
+
+Skip bot comments that only report status (for example coverage summaries, deploy previews, CI bots). Assess review bots (for example Copilot or CodeRabbit) like a person.
+
+Then go to 9.4 for new comments, 9.6 for failed checks, and 9.7 for the exit check.
+
+#### 9.4. Assess each new comment
+
+Assess each comment from facts. **Do not guess.** Use two sources:
+
+- **Requirement**: the requirement from 9.1. Is the comment in the scope of the requirement? Does it agree with it?
+- **Implementation**: the real code. Read the file and line of the comment, the code around it, and the callers. Check the claim: run a related test, a type check, or a small command if this helps. Read the library docs if the claim is about a library API.
+
+Give each comment one verdict:
+
+| Verdict    | When                                                                                                  | Action                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `valid`    | The code shows the problem, and the fix agrees with the requirement.                                  | Fix it (9.5).                                                            |
+| `invalid`  | The code or the requirement shows that the claim is wrong, or the change is already done.             | Do not change code. Reply with the evidence (file:line, requirement).    |
+| `out-of-scope` | The claim may be true, but the fix is not in the requirement (new feature, wide refactor).        | Do not change code. Reply that it is out of scope. Suggest a follow-up.  |
+| `unclear`  | You cannot prove or disprove it, the comment is not clear, or it needs a product or design decision. | Do not change code. Stop and ask the user (9.8).                         |
+
+If the evidence is not strong, the verdict is `unclear`. Do not pick `valid` or `invalid` to keep the loop going.
+
+#### 9.5. Fix, commit, and push
+
+1. Fix all `valid` comments of this round together. Change only what the comment needs.
+2. Run the tests and lint only for the edited files. Never run the whole suite.
+3. If a test fails, fix it. After 3 failed tries for the same comment, stop and tell the user (9.8). Add 1 to `tries` for the comment each round.
+4. Commit with the commit message format of step 3 (use the `git` skill). Do not commit `notes/`:
+
+```bash
+git add -A -- . ':(exclude)notes/' && git commit -m "<commit_message>" && git push origin HEAD
+```
+
+5. If the push is rejected, run `git fetch origin` and `git rebase origin/<head_branch>`, then push again. If there is a conflict, run `git rebase --abort`. Stop and tell the user (9.8).
+6. Reply in each thread. Use short, plain sentences. No emoji. Mask secrets.
+   - `valid`: `Fixed in <short_sha>: <what changed>.`
+   - `invalid` / `out-of-scope`: the reason and the evidence.
+
+```bash
+gh api repos/<owner>/<repo>/pulls/<pr_number>/comments/<comment_id>/replies -f body='<reply>'
+# For a general comment or review body:
+gh pr comment <pr> --body '<reply>'
+```
+
+7. Resolve a thread only if you fixed it (`valid`). Leave `invalid` and `out-of-scope` threads open for the reviewer.
+
+```bash
+gh api graphql -F id=<thread_id> -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
+```
+
+8. Write the verdict of each comment into `handled`. Go back to 9.2.
+
+If a reply or resolve call fails, this is a soft failure. Log it, tell the user in the next status line, and continue.
+
+#### 9.6. Failed checks and conflicts
+
+- **Failed check**: read the failed log (`gh run view <run_id> --log-failed`, cut long logs). Assess it like a comment:
+  - The change causes it: fix it as in 9.5.
+  - A flaky test or an infra error (timeout, network, runner): run it again one time (`gh run rerun <run_id> --failed`). Save it in `ci_reruns`. If it fails again, stop and tell the user (9.8).
+  - Not related to the change, and not flaky (for example the base branch is broken): stop and tell the user (9.8).
+- **Pending check**: wait (9.2).
+- **Conflict** (`mergeable: CONFLICTING`, or `mergeStateStatus: BEHIND` when the branch must be up to date): rebase onto the target branch as in step 4. If the rebase is clean, run the related tests, then `git push --force-with-lease origin HEAD`. If there is a conflict, run `git rebase --abort`. Stop and tell the user (9.8).
+
+#### 9.7. Exit check
+
+Stop the loop and the watcher, and tell the user, when one of these is true:
+
+- **Mergeable**: `state: OPEN`, `mergeable: MERGEABLE`, `mergeStateStatus: CLEAN` (or `UNSTABLE`, where only checks that are not required fail), `reviewDecision` is `APPROVED` or empty, and no new comment is open. Tell the user: the PR is ready to merge, the link, and a short list of comments with the verdict of each. Say that you did not merge it. If `UNSTABLE`, name the failed checks.
+- **Merged or closed** by someone else: tell the user. Stop.
+- **Time limit**: 7 days with no mergeable state (the same limit as `/ship`). Tell the user the current status and what blocks it.
+
+If `mergeStateStatus` is `BLOCKED` only because a review is required, or `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED` with all comments handled, keep waiting (9.2).
+
+#### 9.8. Stop and ask
+
+Stop the loop and ask the user when:
+
+- A comment is `unclear`.
+- A fix fails 3 times.
+- A rebase has conflicts, or a push fails after a rebase.
+- A check fails again after a rerun, or fails for a reason not related to the change.
+- `gh` fails 3 times in a row (auth, network, rate limit).
+
+Give the user: the PR link, the problem, the comment links, your evidence, and the options. Save the state file first. When the user answers, continue at 9.2 with the same state file (call this skill with `$pr_url`).
 
 ## Tips
 
 - Load and use `/git` skills to perform git operations.
 - If there are any issue during the process (e.g., merge conflicts during rebase), inform the user with clear instructions on how to resolve the issue manually.
+- Never merge the PR, also when it is mergeable. Only the user merges.
 - If tools are not found, inform the user about the missing tools and suggest adding them to the repository instead of suggesting alternative tools.
