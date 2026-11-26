@@ -12,12 +12,24 @@
     "preToolUse": [
       {
         "type": "command",
-        "command": ".github/scripts/hooks/scout-block.sh",
+        "command": "node .github/scripts/hooks/agentignore-guard.mjs",
+        "cwd": ".",
+        "timeoutSec": 10
+      },
+      {
+        "type": "command",
+        "command": "node .github/scripts/hooks/vibeguard.mjs pre",
         "cwd": ".",
         "timeoutSec": 10
       }
     ],
     "postToolUse": [
+      {
+        "type": "command",
+        "command": "node .github/scripts/hooks/vibeguard.mjs post",
+        "cwd": ".",
+        "timeoutSec": 10
+      },
       {
         "type": "command",
         "command": ".github/scripts/hooks/prettier.sh",

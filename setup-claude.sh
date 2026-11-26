@@ -10,6 +10,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # TARGET_DIR = where you executed the script from
 TARGET_DIR="$(pwd)"
 
+# Setup in the kit folder deletes the kit source files. Stop here.
+if [[ "$(pwd -P)" == "$(cd "$SCRIPT_DIR" && pwd -P)" ]]; then
+  echo "❌ Do not run setup in the kit folder. Run it in a service folder." >&2
+  exit 1
+fi
+
 # Parse command-line arguments
 
 for arg in "$@"; do

@@ -6,6 +6,7 @@ A collection of MD files that helps interact with VSCode Copilot agent.
 
 > [!NOTE]
 > 💡 **Available tools supported:**
+>
 > - VSCode Copilot
 > - Opencode
 > - Claudecode
@@ -76,6 +77,9 @@ Update works only in the kit root folder. It does these steps:
 - Fetch `origin/master`.
 - Check out `master`.
 - Discard all local changes and untracked files in the kit. Ignored files stay, for example `*.local.*` files and `*-local/` folders.
+- Run `setup-config.sh` to update the config files in `~/.config/vscode-copilot-kit/`.
+
+Some config files have a version in `config-versions.json`. The version on your device is in `~/.config/vscode-copilot-kit/kit-state.json`. When the kit version is newer, setup and update back up your file as `<file>.bak-<date>` and replace it with the new example. Copy your own rules back from the backup file.
 
 Service folders use symbolic links, so they get the changes at once. You do not need to run setup again.
 
@@ -137,7 +141,12 @@ This kit will use MCP server to interact with external data resource. Suggest in
     },
     "playwright": {
       "command": "npx",
-      "args": ["-y", "@playwright/mcp@latest", "install-browser", "chrome-for-testing"]
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "install-browser",
+        "chrome-for-testing"
+      ]
     },
     "sequentialthinking-mcp": {
       "command": "docker",
@@ -189,13 +198,7 @@ This kit will use MCP server to interact with external data resource. Suggest in
     },
     "sequentialthinking": {
       "type": "local",
-      "command": [
-        "docker",
-        "run",
-        "--rm",
-        "-i",
-        "mcp/sequentialthinking"
-      ]
+      "command": ["docker", "run", "--rm", "-i", "mcp/sequentialthinking"]
     },
     "context7": {
       "type": "remote",
@@ -249,12 +252,7 @@ This kit will use MCP server to interact with external data resource. Suggest in
     },
     "sequentialthinking-mcp": {
       "command": "docker",
-      "args": [
-        "run",
-        "--rm",
-        "-i",
-        "mcp/sequentialthinking"
-      ]
+      "args": ["run", "--rm", "-i", "mcp/sequentialthinking"]
     },
     "context7-mcp": {
       "type": "http",
@@ -282,7 +280,89 @@ echo 'export ATLASSIAN_API_KEY=<atlassian_api_key>' >> ~/.zshrc
 source ~/.zshrc
 ```
 
+## Vibeguard
 
+Vibeguard puts placeholders like `__VG_<CATEGORY>_<12 hex chars>__` in place of secrets in tool output. The agent does not see the real values. The hook puts the real values back before a tool runs.
+
+The built-in secret rules (API keys, tokens, private keys) are always on. You can add more rules in `~/.config/vscode-copilot-kit/vibeguard.config.json`. Setup creates this file with no extra rules. A `vibeguard.config.json` in the project folder, or the file in `$VIBEGUARD_CONFIG`, is used first.
+
+Sample config:
+
+```json
+{
+  "enabled": true,
+  "debug": false,
+  "block_unknown_placeholders": true,
+  "session": {
+    "ttl": "12h",
+    "max_mappings": 100000
+  },
+  "patterns": {
+    "keywords": [
+      { "value": "my-api-key-123", "category": "API_KEY" },
+      { "value": "secret keyword", "category": "SECRET" }
+    ],
+    "regex": [{ "pattern": "(?i)acme-[0-9]{6}", "category": "ACME_ID" }],
+    "builtin": ["email", "uuid", "ipv4", "mac"],
+    "exclude": ["example.com", "localhost", "127.0.0.1", "0.0.0.0"]
+  }
+}
+```
+
+- `keywords`: exact text to mask.
+- `regex`: patterns to mask. The `category` is used in the placeholder name.
+- `builtin`: opt-in rules, for example `email`, `uuid`, `ipv4`, `mac`. See `BUILTIN` in `shared/vibeguard/engine.mjs` for the full list.
+- `exclude`: values that are never masked.
+- `session.ttl`: how long a placeholder stays valid.
+- `block_unknown_placeholders`: stop a tool call that has a placeholder with no known value.
+
+The placeholder prefix is fixed at `__VG_`. You cannot change it.
+
+> [!WARNING]
+> **Limits**
+>
+> - Vibeguard stops accidental leaks in normal tool output. It does not stop an agent that tries to get a secret on purpose.
+> - It masks only text that matches a rule. If a command changes how a secret looks before it prints it, the secret is not masked.
+> - It checks only tool calls. Text that you type or paste, and files loaded at session start, are not masked.
+> - Do not keep high-risk secrets where the agent can read them. Use a secret manager, or give the agent keys with low access.
+
+## Agentignore
+
+The agentignore guard stops agents from reading or writing protected files. It checks file tools and shell commands.
+
+Global rules are in `~/.config/vscode-copilot-kit/.agentignore`. Setup creates this file from `.agentignore.example`. Patterns in the global file are relative to `$HOME`. A project can also have `.agentignore` files. Each one is relative to its own folder.
+
+Syntax:
+
+```text
+<pattern> [ : read|write|both ]   default ops: both
+!pattern                          exception, the last matching line wins
+dir/                              matches directories only
+/abs/path    ~/home/path          absolute and home-relative paths
+%recursive=off                    turn off the recursive-read check
+# comment                         (a comment must be on its own line)
+```
+
+Sample rules:
+
+```text
+# Agents can read the rules, but cannot change them.
+.agentignore : write
+
+# Block read and write. It holds secret keywords.
+vibeguard.config.json
+
+# Block a folder.
+secrets/
+```
+
+Built-in defaults are always on. You can turn one off with a `!` line. They cover `.env` files, private keys and keystores, `.npmrc`, `.netrc`, `.ssh/`, `.aws/` and `.gnupg/`. Exceptions: `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and `*.pub`.
+
+> [!WARNING]
+> **Limits**
+>
+> - The guard checks the command text before the command runs. It cannot see a file name that a command builds when it runs, for example from a variable or a script. The guard stops accidental access. It does not stop an agent that tries to get past it on purpose.
+> - For strong protection, use OS file permissions, for example `chmod 444`, or the Claude Code sandbox.
 
 ## Workflows
 
@@ -329,7 +409,7 @@ These files/folders will be preserved during the setup process and won't be over
 Contributions are welcome! To contribute, please fork the repository, make your changes in a new branch, and submit a pull request. Follow these steps:
 
 1. Fork the repository and clone it to your local machine and checkout a new branch.
-2. If you desire to add new agents/prompts/skills/instructions/templates, please add them into `.github/` folder first. Then run scripts to sync to other tools like opencode and claudecode:
+2. If you desire to add new prompts/skills/instructions, please make sure to add them into `.github/` folder first. This is very **_important_** Then run scripts to sync to other tools like opencode and claudecode:
 
 ```bash
 bash ./migrate-tools.sh

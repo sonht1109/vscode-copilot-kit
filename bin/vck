@@ -101,6 +101,7 @@ main() {
         esac
       fi
       bash "$KIT_ROOT/pull-update.sh"
+      bash "$KIT_ROOT/setup-config.sh"
       ;;
     help|-h|--help)
       usage

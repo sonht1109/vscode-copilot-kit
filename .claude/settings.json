@@ -6,11 +6,21 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Glob|Grep|Read|Edit|Write",
+        "matcher": "Bash|PowerShell|Glob|Grep|Read|Edit|Write|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/scout-block.sh"
+            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/agentignore-guard.mjs",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs pre",
+            "timeout": 15
           }
         ]
       }
@@ -26,6 +36,15 @@
       }
     ],
     "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs post",
+            "timeout": 15
+          }
+        ]
+      },
       {
         "matcher": "Edit|Write",
         "hooks": [

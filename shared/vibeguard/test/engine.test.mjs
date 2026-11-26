@@ -1,0 +1,323 @@
+// Run: node --test shared/vibeguard/test/engine.test.mjs
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  BUILTIN_SECRETS,
+  buildPatternSet,
+  findUnknownPlaceholders,
+  normalizeConfig,
+  parseDurationMs,
+  PlaceholderSession,
+  redactDeep,
+  redactText,
+  restoreDeep,
+  restoreText,
+} from "../engine.mjs";
+
+const session = () =>
+  new PlaceholderSession({
+    prefix: "__VG_",
+    ttlMs: 3_600_000,
+    maxMappings: 5000,
+  });
+const hits = (patterns, line) =>
+  patterns.regex
+    .filter((r) => new RegExp(r.pattern, r.flags).test(line))
+    .map((r) => r.category);
+
+describe("config", () => {
+  test("defaults and parsing", () => {
+    const c = normalizeConfig({});
+    assert.equal(c.enabled, false);
+    assert.equal(c.prefix, "__VG_");
+    assert.equal(normalizeConfig({ placeholder_prefix: "X_" }).prefix, "__VG_");
+    assert.equal(c.ttlMs, 3_600_000);
+    assert.equal(c.maxMappings, 100000);
+    assert.equal(c.blockUnknownPlaceholders, true);
+    for (const [input, ms] of [
+      ["500ms", 500],
+      ["2s", 2000],
+      ["3m", 180000],
+      ["1d", 86400000],
+      ["bad", 3_600_000],
+    ]) {
+      assert.equal(parseDurationMs(input), ms, input);
+    }
+  });
+});
+
+describe("pattern set", () => {
+  test("every built-in pattern compiles, has a category and is unique", () => {
+    assert.ok(BUILTIN_SECRETS.length >= 20);
+    for (const rule of BUILTIN_SECRETS) {
+      assert.match(rule.category, /^[A-Z0-9_]+$/);
+      assert.doesNotThrow(() => new RegExp(rule.pattern, rule.flags));
+    }
+    const categories = new Set(BUILTIN_SECRETS.map((r) => r.category));
+    assert.equal(categories.size, BUILTIN_SECRETS.length);
+  });
+
+  test("config rules are additive and gated by enabled; built-ins always on", () => {
+    const rules = {
+      regex: [{ pattern: "ZZZ-[0-9]{4}", category: "custom" }],
+      builtin: ["email"],
+      keywords: [{ value: "acme-internal", category: "name" }],
+    };
+    const n = BUILTIN_SECRETS.length;
+    assert.equal(buildPatternSet({}, false).regex.length, n);
+    assert.equal(buildPatternSet(rules, false).regex.length, n);
+    assert.equal(buildPatternSet(rules, false).keywords.length, 0);
+    const on = buildPatternSet(rules, true);
+    assert.equal(on.regex.length, n + 2);
+    assert.equal(on.keywords.length, 1);
+  });
+
+  test("a bad config regex is skipped and reported", () => {
+    const set = buildPatternSet({ regex: [{ pattern: "(", category: "x" }] });
+    assert.equal(set.regex.length, BUILTIN_SECRETS.length);
+    assert.equal(set.errors.length, 1);
+  });
+
+  test("inline (?i) flag is peeled", () => {
+    const set = buildPatternSet({
+      regex: [{ pattern: "(?i)zzz-secret", category: "x" }],
+    });
+    const out = redactText("ZZZ-SECRET", set, session());
+    assert.match(out.text, /^__VG_X_[0-9a-f]{12}__$/);
+  });
+
+  test("built-ins win an exact tie against a config rule", () => {
+    const set = buildPatternSet({
+      regex: [{ pattern: "\\bAKIA[0-9A-Z]{16}\\b", category: "shadow" }],
+    });
+    const out = redactText("AKIAIOSFODNN7EXAMPLE", set, session());
+    assert.match(out.text, /^__VG_AWS_ACCESS_KEY_ID_/);
+  });
+});
+
+describe("detection", () => {
+  const patterns = buildPatternSet({}, false);
+
+  const positives = [
+    ["AWS_ACCESS_KEY_ID", "aws_access_key_id = AKIAIOSFODNN7EXAMPLE"],
+    ["AWS_SESSION_KEY_ID", "ASIAIOSFODNN7EXAMPLE"],
+    [
+      "AWS_SECRET_ACCESS_KEY",
+      'aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"',
+    ],
+    [
+      "GCP_PRIVATE_KEY",
+      '{"type":"service_account","private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEv"}',
+    ],
+    [
+      "PRIVATE_KEY",
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
+    ],
+    ["OPENAI_API_KEY", "sk-proj-abcdefghijklmnopqrstuvwxyz012345"],
+    ["ANTHROPIC_API_KEY", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz"],
+    ["GOOGLE_API_KEY", "AIzaSyA1234567890abcdefghijklmnopqrstuv"],
+    ["SLACK_TOKEN", "xoxb-123456789012-123456789" + "012-abcdefghijklmnopqrstuvwx"],
+    [
+      "SLACK_WEBHOOK_URL",
+      "https://hooks.slack.com/services/T0000" + "0000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+    ],
+    ["STRIPE_API_KEY", "sk_live_abcdefgh" + "ijklmnopqrstuvwx"],
+    ["GITHUB_TOKEN", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"],
+    [
+      "GITHUB_TOKEN",
+      "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz",
+    ],
+    ["GITLAB_TOKEN", "glpat-abcdefghijklmnopqrst"],
+    [
+      "JWT",
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    ],
+    ["VAULT_TOKEN", "hvs.CAESIJabcdefghijklmnopqrstuvwxyz0123456789ABCD"],
+    ["VAULT_SERVICE_TOKEN", "s.abcdefghijklmnopqrstuvwx"],
+    ["DOPPLER_TOKEN", "dp.pt.abcdefghijklmnop"],
+    ["ONEPASSWORD_REF", "op://vault/item/credential"],
+    [
+      "SENDGRID_API_KEY",
+      "SG.abcdefghijklmnopqrstuv.abcdefgh" + "ijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+    ],
+    ["NPM_TOKEN", "npm_abcdefghijklmnopqrstuvwxyz0123456789"],
+    ["URL_PASSWORD", "postgres://appuser:S3cr3tP4ssw0rd@postgres:5432/appdb"],
+    ["URL_PASSWORD", "redis://:onlypassword@redis:6379"],
+    ["SENSITIVE_VALUE", "POSTGRES_PASSWORD=hunter2hunter2hunter2"],
+    ["SENSITIVE_VALUE", '{"api_key": "abcdefghij0123456789xyz"}'],
+    ["PASSWORD_VALUE", "DB_PASSWORD=shortpw1"],
+  ];
+  for (const [category, sample] of positives) {
+    test(`${category} is detected: ${sample.slice(0, 40)}`, () => {
+      assert.ok(hits(patterns, sample).includes(category));
+    });
+  }
+
+  const negatives = [
+    "NODE_ENV=production",
+    "PORT=8080",
+    "image: postgres:16-alpine",
+    "const password = process.env.DB_PASSWORD;",
+    "password: ${DB_PASSWORD}",
+    "api_key: process.env.API_KEY",
+    "localhost:5432",
+    "version: 3.9",
+    "monkey: business_as_usual_value",
+    "curl -s http://localhost:8080/health",
+    "timezone: Asia/Ho_Chi_Minh",
+    "restart: unless-stopped",
+  ];
+  test("no false positives", () => {
+    for (const line of negatives)
+      assert.deepEqual(hits(patterns, line), [], line);
+  });
+
+  test("the key name stays, so the shape stays readable", () => {
+    const out = redactText(
+      "POSTGRES_PASSWORD=S3cr3tP4ssw0rd123",
+      patterns,
+      session(),
+    );
+    assert.match(
+      out.text,
+      /^POSTGRES_PASSWORD=__VG_[A-Z0-9_]+?_[0-9a-f]{12}__$/,
+    );
+    const url = redactText(
+      "DATABASE_URL=postgres://appuser:S3cr3tP4ssw0rd@postgres:5432/appdb",
+      patterns,
+      session(),
+    );
+    assert.match(
+      url.text,
+      /^DATABASE_URL=postgres:\/\/appuser:__VG_URL_PASSWORD_[0-9a-f]{12}__@postgres:5432\/appdb$/,
+    );
+  });
+
+  test("value length thresholds differ per key", () => {
+    assert.equal(
+      redactText("token=abc12345", patterns, session()).text,
+      "token=abc12345",
+    );
+    assert.doesNotMatch(
+      redactText("DB_PASSWORD=abc12345", patterns, session()).text,
+      /abc12345/,
+    );
+  });
+
+  test("exclude keeps a value", () => {
+    const set = buildPatternSet({ exclude: ["ASIAIOSFODNN7EXAMPLE"] }, false);
+    assert.equal(
+      redactText("ASIAIOSFODNN7EXAMPLE", set, session()).text,
+      "ASIAIOSFODNN7EXAMPLE",
+    );
+  });
+});
+
+describe("session", () => {
+  test("one placeholder per secret in a session, and the same across a reload", () => {
+    const patterns = buildPatternSet({}, false);
+    const s = session();
+    const first = redactText(
+      "POSTGRES_PASSWORD=abcdefghij0123456789",
+      patterns,
+      s,
+    ).text;
+    assert.equal(
+      redactText("POSTGRES_PASSWORD=abcdefghij0123456789", patterns, s).text,
+      first,
+    );
+
+    const reloaded = PlaceholderSession.fromJSON(s.toJSON(), {
+      prefix: "__VG_",
+      ttlMs: 3_600_000,
+      maxMappings: 5000,
+    });
+    assert.equal(
+      restoreText(first, reloaded),
+      "POSTGRES_PASSWORD=abcdefghij0123456789",
+    );
+    assert.equal(reloaded.dirty, false);
+  });
+
+  test("TTL and max mappings remove old entries", () => {
+    const s = new PlaceholderSession({
+      prefix: "__VG_",
+      ttlMs: 1000,
+      maxMappings: 2,
+    });
+    const a = s.getOrCreatePlaceholder("value-a", "T");
+    s.created.set(a, Date.now() - 5000);
+    s.cleanup();
+    assert.equal(s.lookup(a), undefined);
+
+    const b = s.getOrCreatePlaceholder("value-b", "T");
+    s.getOrCreatePlaceholder("value-c", "T");
+    s.created.set(b, Date.now() - 10);
+    s.getOrCreatePlaceholder("value-d", "T");
+    assert.equal(s.lookup(b), undefined);
+    assert.equal(s.forward.size, 2);
+  });
+});
+
+describe("round trip", () => {
+  const patterns = buildPatternSet({}, false);
+  const sample = [
+    "POSTGRES_PASSWORD=S3cr3tP4ssw0rd123",
+    "DATABASE_URL=postgres://appuser:S3cr3tP4ssw0rd@postgres:5432/appdb",
+    "REDIS_URL=redis://:hunter2hunter2@redis:6379/0",
+    "API_KEY=abcdefghij0123456789xyz",
+    "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    "NODE_ENV=production",
+    "const tz = process.env.DB_PASSWORD;",
+  ].join("\n");
+
+  test("redact then restore is byte identical", () => {
+    const s = session();
+    const out = redactText(sample, patterns, s);
+    assert.doesNotMatch(out.text, /S3cr3tP4ssw0rd/);
+    assert.equal(restoreText(out.text, s), sample);
+  });
+
+  test("deep helpers do not change the input", () => {
+    const s = session();
+    const input = { a: [sample], b: { c: 1, d: sample } };
+    const copy = structuredClone(input);
+    const redacted = redactDeep(input, patterns, s);
+    assert.deepEqual(input, copy);
+    assert.doesNotMatch(JSON.stringify(redacted), /S3cr3tP4ssw0rd/);
+    assert.equal(redacted.b.c, 1);
+    assert.deepEqual(restoreDeep(redacted, s), input);
+  });
+
+  test("two adjacent placeholders both restore", () => {
+    const s = session();
+    const a = s.getOrCreatePlaceholder("POSTGRES_PASSWORD", "PASSWORD_VALUE");
+    const b = s.getOrCreatePlaceholder("hunter2hunter2", "PASSWORD_VALUE");
+    assert.equal(restoreText(a + b, s), "POSTGRES_PASSWORDhunter2hunter2");
+  });
+
+  test("the redactor leaves its own output alone", () => {
+    const s = session();
+    const once = redactText(sample, patterns, s);
+    const twice = redactText(once.text, patterns, s);
+    assert.equal(twice.matches.length, 0);
+    assert.equal(twice.text, once.text);
+  });
+
+  test("a restore that uncovers another placeholder resolves it", () => {
+    const s = session();
+    const inner = s.getOrCreatePlaceholder("inner-secret", "TEST");
+    const outer = s.getOrCreatePlaceholder(`prefix ${inner} suffix`, "TEST");
+    assert.equal(restoreText(outer, s), "prefix inner-secret suffix");
+  });
+
+  test("unknown placeholders stay and are reported", () => {
+    const s = session();
+    const known = s.getOrCreatePlaceholder("x-secret", "T");
+    const unknown = ["__VG", "TEST_0123456789ab__"].join("_");
+    assert.equal(restoreText(unknown, s), unknown);
+    assert.deepEqual(findUnknownPlaceholders(`${known} ${unknown}`, s), [
+      unknown,
+    ]);
+  });
+});
