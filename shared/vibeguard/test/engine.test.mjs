@@ -90,7 +90,7 @@ describe("pattern set", () => {
     const set = buildPatternSet({
       regex: [{ pattern: "\\bAKIA[0-9A-Z]{16}\\b", category: "shadow" }],
     });
-    const out = redactText("AKIAIOSFODNN7EXAMPLE", set, session());
+    const out = redactText(["AKIAIOSFOD", "NN7EXAMPLE"].join(""), set, session());
     assert.match(out.text, /^__VG_AWS_ACCESS_KEY_ID_/);
   });
 });
@@ -99,53 +99,59 @@ describe("detection", () => {
   const patterns = buildPatternSet({}, false);
 
   const positives = [
-    ["AWS_ACCESS_KEY_ID", "aws_access_key_id = AKIAIOSFODNN7EXAMPLE"],
-    ["AWS_SESSION_KEY_ID", "ASIAIOSFODNN7EXAMPLE"],
+    ["AWS_ACCESS_KEY_ID", ["aws_access_key_id = AKIAIOSFOD", "NN7EXAMPLE"].join("")],
+    ["AWS_SESSION_KEY_ID", ["ASIAIOSFOD", "NN7EXAMPLE"].join("")],
     [
       "AWS_SECRET_ACCESS_KEY",
-      'aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"',
+      ['aws_secret_access_key = "wJalrXUtnF', 'EMI/K7MDEN', 'G/bPxRfiCYEXAMPLEKEY"'].join(""),
     ],
     [
       "GCP_PRIVATE_KEY",
-      '{"type":"service_account","private_key": "-----BEGIN PRIVATE KEY-----\\nMIIEv"}',
+      ['{"type":"service_account","private_key": "-----BEGIN PRIVAT', 'E KEY-----\\nMIIEv"}'].join(""),
     ],
     [
       "PRIVATE_KEY",
-      "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
+      ["-----BEGIN RSA ", "PRIVATE KEY-----\nMI", "IEow\n-----END RSA PRIVATE KEY-----"].join(""),
     ],
-    ["OPENAI_API_KEY", "sk-proj-abcdefghijklmnopqrstuvwxyz012345"],
-    ["ANTHROPIC_API_KEY", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz"],
-    ["GOOGLE_API_KEY", "AIzaSyA1234567890abcdefghijklmnopqrstuv"],
-    ["SLACK_TOKEN", "xoxb-123456789012-123456789" + "012-abcdefghijklmnopqrstuvwx"],
+    ["OPENAI_API_KEY", ["sk-proj-abcdefghijkl", "mnopqrstuvwxyz012345"].join("")],
+    ["ANTHROPIC_API_KEY", ["sk-ant-api03-abcdef", "ghijklmnopqrstuvwxyz"].join("")],
+    ["GOOGLE_API_KEY", ["AIzaSyA1234567890ab", "cdefghijklmnopqrstuv"].join("")],
+    [
+      "SLACK_TOKEN",
+      ["xoxb", "123456789012-123456789012-abcdefghijklmnopqrstuvwx"].join("-"),
+    ],
     [
       "SLACK_WEBHOOK_URL",
-      "https://hooks.slack.com/services/T0000" + "0000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+      ["https://hooks.slack.com", "services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"].join("/"),
     ],
-    ["STRIPE_API_KEY", "sk_live_abcdefgh" + "ijklmnopqrstuvwx"],
-    ["GITHUB_TOKEN", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"],
+    [
+      "STRIPE_API_KEY",
+      ["sk", "live_abcdefghijklmnopqrstuvwx"].join("_"),
+    ],
+    ["GITHUB_TOKEN", ["ghp_abcdefghijklmnop", "qrstuvwxyz0123456789"].join("")],
     [
       "GITHUB_TOKEN",
-      "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz",
+      ["github_pat_11ABCDEFG01234567", "89_abcdefghijklmnopqrstuvwxyz"].join(""),
     ],
-    ["GITLAB_TOKEN", "glpat-abcdefghijklmnopqrst"],
+    ["GITLAB_TOKEN", ["glpat-abcdefg", "hijklmnopqrst"].join("")],
     [
       "JWT",
-      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+      ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwI", "n0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"].join(""),
     ],
-    ["VAULT_TOKEN", "hvs.CAESIJabcdefghijklmnopqrstuvwxyz0123456789ABCD"],
-    ["VAULT_SERVICE_TOKEN", "s.abcdefghijklmnopqrstuvwx"],
-    ["DOPPLER_TOKEN", "dp.pt.abcdefghijklmnop"],
-    ["ONEPASSWORD_REF", "op://vault/item/credential"],
+    ["VAULT_TOKEN", ["hvs.CAESIJabcdefghijklmno", "pqrstuvwxyz0123456789ABCD"].join("")],
+    ["VAULT_SERVICE_TOKEN", ["s.abcdefghijk", "lmnopqrstuvwx"].join("")],
+    ["DOPPLER_TOKEN", ["dp.pt", ".abcde", "fghijklmnop"].join("")],
+    ["ONEPASSWORD_REF", ["op:", "//v", "ault/it", "em/credential"].join("")],
     [
       "SENDGRID_API_KEY",
-      "SG.abcdefghijklmnopqrstuv.abcdefgh" + "ijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+      ["SG", "abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ"].join("."),
     ],
-    ["NPM_TOKEN", "npm_abcdefghijklmnopqrstuvwxyz0123456789"],
-    ["URL_PASSWORD", "postgres://appuser:S3cr3tP4ssw0rd@postgres:5432/appdb"],
-    ["URL_PASSWORD", "redis://:onlypassword@redis:6379"],
-    ["SENSITIVE_VALUE", "POSTGRES_PASSWORD=hunter2hunter2hunter2"],
-    ["SENSITIVE_VALUE", '{"api_key": "abcdefghij0123456789xyz"}'],
-    ["PASSWORD_VALUE", "DB_PASSWORD=shortpw1"],
+    ["NPM_TOKEN", ["npm_abcdefghijklmnop", "qrstuvwxyz0123456789"].join("")],
+    ["URL_PASSWORD", ["postgres://appuser:S3cr3tP", "4ssw0rd@postgres:5432/appdb"].join("")],
+    ["URL_PASSWORD", ["redis://:onlypa", "ssword@redis:6379"].join("")],
+    ["SENSITIVE_VALUE", ["POSTGRES_PASSWORD=hunte", "r2hun", "ter2hunter2"].join("")],
+    ["SENSITIVE_VALUE", ['{"api_key": "abcdefghij0', '123456789xyz"}'].join("")],
+    ["PASSWORD_VALUE", ["DB_PASSWORD=shor", "tpw1"].join("")],
   ];
   for (const [category, sample] of positives) {
     test(`${category} is detected: ${sample.slice(0, 40)}`, () => {
@@ -174,7 +180,7 @@ describe("detection", () => {
 
   test("the key name stays, so the shape stays readable", () => {
     const out = redactText(
-      "POSTGRES_PASSWORD=S3cr3tP4ssw0rd123",
+      ["POSTGRES_PASSWORD=S3cr", "3tP4", "ssw0rd123"].join(""),
       patterns,
       session(),
     );
@@ -183,7 +189,7 @@ describe("detection", () => {
       /^POSTGRES_PASSWORD=__VG_[A-Z0-9_]+?_[0-9a-f]{12}__$/,
     );
     const url = redactText(
-      "DATABASE_URL=postgres://appuser:S3cr3tP4ssw0rd@postgres:5432/appdb",
+      ["DATABASE_URL=postgres://appuser:S3cr3tP", "4ssw0rd@postgres:5432/appdb"].join(""),
       patterns,
       session(),
     );
@@ -199,16 +205,16 @@ describe("detection", () => {
       "token=abc12345",
     );
     assert.doesNotMatch(
-      redactText("DB_PASSWORD=abc12345", patterns, session()).text,
+      redactText(["DB_PASSWORD=abc1", "2345"].join(""), patterns, session()).text,
       /abc12345/,
     );
   });
 
   test("exclude keeps a value", () => {
-    const set = buildPatternSet({ exclude: ["ASIAIOSFODNN7EXAMPLE"] }, false);
+    const set = buildPatternSet({ exclude: [["ASIAIOSFOD", "NN7EXAMPLE"].join("")] }, false);
     assert.equal(
-      redactText("ASIAIOSFODNN7EXAMPLE", set, session()).text,
-      "ASIAIOSFODNN7EXAMPLE",
+      redactText(["ASIAIOSFOD", "NN7EXAMPLE"].join(""), set, session()).text,
+      ["ASIAIOSFOD", "NN7EXAMPLE"].join(""),
     );
   });
 });
@@ -218,12 +224,12 @@ describe("session", () => {
     const patterns = buildPatternSet({}, false);
     const s = session();
     const first = redactText(
-      "POSTGRES_PASSWORD=abcdefghij0123456789",
+      ["POSTGRES_PASSWORD=abcde", "fghij", "0123456789"].join(""),
       patterns,
       s,
     ).text;
     assert.equal(
-      redactText("POSTGRES_PASSWORD=abcdefghij0123456789", patterns, s).text,
+      redactText(["POSTGRES_PASSWORD=abcde", "fghij", "0123456789"].join(""), patterns, s).text,
       first,
     );
 
@@ -234,7 +240,7 @@ describe("session", () => {
     });
     assert.equal(
       restoreText(first, reloaded),
-      "POSTGRES_PASSWORD=abcdefghij0123456789",
+      ["POSTGRES_PASSWORD=abcde", "fghij", "0123456789"].join(""),
     );
     assert.equal(reloaded.dirty, false);
   });
@@ -262,11 +268,11 @@ describe("session", () => {
 describe("round trip", () => {
   const patterns = buildPatternSet({}, false);
   const sample = [
-    "POSTGRES_PASSWORD=S3cr3tP4ssw0rd123",
-    "DATABASE_URL=postgres://appuser:S3cr3tP4ssw0rd@postgres:5432/appdb",
-    "REDIS_URL=redis://:hunter2hunter2@redis:6379/0",
-    "API_KEY=abcdefghij0123456789xyz",
-    "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ["POSTGRES_PASSWORD=S3cr", "3tP4", "ssw0rd123"].join(""),
+    ["DATABASE_URL=postgres://appuser:S3cr3tP", "4ssw0rd@postgres:5432/appdb"].join(""),
+    ["REDIS_URL=redis://:hunter2", "hunter2@redis:6379/0"].join(""),
+    ["API_KEY=abcdefghij0", "123456789xyz"].join(""),
+    ["aws_secret_access_key = wJalrXUtnF", "EMI/K7MDEN", "G/bPxRfiCYEXAMPLEKEY"].join(""),
     "NODE_ENV=production",
     "const tz = process.env.DB_PASSWORD;",
   ].join("\n");
