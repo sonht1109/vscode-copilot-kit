@@ -12,7 +12,8 @@ Usage:
 
 Commands:
   setup [target]     Link kit files into the current folder
-  update             Pull latest kit changes in the kit root folder
+  update             Move the kit to the latest release (v* tag)
+  version            Show the kit version
   help               Show this help message
 
 Targets:
@@ -101,7 +102,9 @@ main() {
         esac
       fi
       bash "$KIT_ROOT/pull-update.sh"
-      bash "$KIT_ROOT/setup-config.sh"
+      ;;
+    version)
+      git -C "$KIT_ROOT" describe --tags --always
       ;;
     help|-h|--help)
       usage

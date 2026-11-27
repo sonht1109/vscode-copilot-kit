@@ -9,7 +9,6 @@
   "patterns": {
     "keywords": [],
     "regex": [],
-    "builtin": [],
     "exclude": []
   }
 }

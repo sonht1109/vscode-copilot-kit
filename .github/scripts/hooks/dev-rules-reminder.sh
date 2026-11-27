@@ -46,6 +46,13 @@ get_node_version() {
   fi
 }
 
+# Service folders link .github/scripts to the kit. Use the real path to find the kit root.
+get_kit_update_message() {
+  local kit_root
+  kit_root="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && cd ../../.. && pwd)" || return 0
+  bash "$kit_root/auto-update.sh" 2>/dev/null || true
+}
+
 # Main execution
 main() {
   local current_user="${USERNAME:-${USER:-${LOGNAME:-$(whoami)}}}"
@@ -60,8 +67,17 @@ main() {
   local project_info=$(basename "$(pwd)")
   local additional_context="Timezone: $timezone | Current working dir (cwd): $(pwd) | Git remote url: $git_remote_url | Node: $node_version | Python: $python_version | Go: $go_version | OS: $(uname -s). **IMPORTANT**: Include these environment information when prompting subagents to perform tasks."
   
+  local update_message=$(get_kit_update_message)
+  local system_message=""
+  if [[ -n "$update_message" ]]; then
+    system_message="\"systemMessage\": \"$update_message\","
+  fi
+
+  # Copilot CLI reads the top-level additionalContext. VS Code reads hookSpecificOutput.
   cat << EOF
 {
+  $system_message
+  "additionalContext": "$additional_context",
   "hookSpecificOutput": {
     "hookEventName": "SessionStart",
     "additionalContext": "$additional_context"

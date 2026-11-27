@@ -95,11 +95,11 @@ Put all of these rules in each prompt:
 
 Run the checks in the main repo (`git -C <main repo> ...`). With `--repo`, ignore the current folder.
 
-| Case                                                                                         | `<repo>`                                         |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| No `--worktree` (default)                                                                    | The `--repo` path, else the root of the current tree (`git rev-parse --show-toplevel`, also when it is a linked worktree). Do 0c. |
-| `--worktree`, no `--repo`, and the current folder is already a linked worktree (`git rev-parse --git-dir` ≠ `--git-common-dir`) | Current worktree root. Do not make a new one. Do 0c. |
-| `--worktree`                                                                                 | A new worktree. Do 0b.                           |
+| Case                                                                                                                            | `<repo>`                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| No `--worktree` (default)                                                                                                       | The `--repo` path, else the root of the current tree (`git rev-parse --show-toplevel`, also when it is a linked worktree). Do 0c. |
+| `--worktree`, no `--repo`, and the current folder is already a linked worktree (`git rev-parse --git-dir` ≠ `--git-common-dir`) | Current worktree root. Do not make a new one. Do 0c.                                                                              |
+| `--worktree`                                                                                                                    | A new worktree. Do 0b.                                                                                                            |
 
 Protected branches: `main`, `master`, `develop`, `staging`, `production`.
 
@@ -262,11 +262,16 @@ The skill checks the diff against the requirement before quality checks, checks 
 
 ## Step 5 — Assess and fix (`fixer`)
 
-Skip this step if all tests pass (or fail only on the base ref too), the review has no findings, and the visual check has no differences.
+Skip this step if all 3a tests pass (or fail only on the base ref too), all functional cases pass, the review has no findings, and the visual check has no differences.
 
-Start a **new** `fixer`. Give it `<inputs>`, `<work>/implementation.md`, the test result files, the review file, and `<work>/visual-check.md` (if it exists). Tell it to:
+Start a **new** `fixer`. Give it `<inputs>`, `<work>/implementation.md`, `<work>/test-result.md`, `<work>/test-result-functional.md` (if it exists), the review file, and `<work>/visual-check.md` (if it exists). Tell it to:
 
-- Fix every test failure that the change caused.
+- Fix every 3a test failure that the change caused.
+- **Find the cause of each failed functional case before you fix it.** Trace the failed call through the code and compare the result with the requirement in `<inputs>`. Then decide:
+  - **Caused by the change** (the failed path is in the diff, or the diff breaks it): fix the code.
+  - **Wrong test case** (the expected result does not match the requirement): do not change code. Write the correct expected result. The Step 6 `tester` runs the case again with it.
+  - **Bug before the change** (the failed path is not in the diff and the diff does not touch its flow): skip. Report it.
+  - **Environment or test data** (missing data, wrong config, a service that does not answer): skip. Report what is missing.
 - **Assess each review finding before you fix it.** Do not accept a finding only because the reviewer wrote it. For each finding, check:
   - Is it true? Read the code at the given line and trace the real flow. The reviewer can be wrong or can miss context.
   - Is it correct against the requirement? Compare the finding with the requirement in `<inputs>`. A finding that goes against the requirement is wrong, even if it looks like good practice. An override in `overrides.md` wins over the plan.
@@ -277,20 +282,23 @@ Start a **new** `fixer`. Give it `<inputs>`, `<work>/implementation.md`, the tes
 - Decide for each finding: **fix** (true, correct against the requirement, in scope, and worth it) or **skip** (wrong, against the requirement, out of scope, a matter of taste, or not worth the risk). Give a one-line reason for each decision.
 - Fix only the findings marked **fix**. Update the related tests if the fix needs it.
 - Check its own work with the type check and the unit tests of the changed files.
-- Add a `## Resolution` section at the end of the review file: each finding, its decision (fixed / skipped), and the reason. Do the same in `visual-check.md`.
-- Return: whether code changed, whether the change touched **logic** or only naming, comments, types, or style, and whether it changed UI files.
+- Add a `## Resolution` section at the end of the review file: each finding, its decision (fixed / skipped), and the reason. Do the same in `visual-check.md`. In `test-result-functional.md`, add the same section: each failed case, its cause, its decision (fixed / test case corrected / skipped), and the reason.
+- Return: whether code changed, whether the change touched **logic** or only naming, comments, types, or style, whether it changed UI files, and the IDs of the functional cases it fixed or corrected.
 
-Read only the `## Resolution` sections. If you disagree with a skip on a critical or major finding (or a major visual difference), tell the `fixer` to fix it, or ask the user.
+Read only the `## Resolution` sections. If you disagree with a skip on a critical or major finding (or a major visual difference, or a failed functional case), tell the `fixer` to fix it, or ask the user.
 
-If no code changed, skip Step 6.
+If no code changed and no functional test case was corrected, skip Step 6.
 
 ## Step 6 — Re-test after fixes (`tester`, model `sonnet`)
 
-Do this step only if Step 5 changed code. Start a **new** `tester` (one for 3a scope, one for 3b and 3c scope if needed, in parallel). Give it `<inputs>`, `<work>/implementation.md`, the review file, and the earlier test result file. Tell it to:
+Do this step only if Step 5 changed code or corrected a functional test case. Start a **new** `tester` (one for 3a scope, one for 3b and 3c scope if needed, in parallel). Give it `<inputs>`, `<work>/implementation.md`, the review file, and the earlier test result files (with their `## Resolution` sections). Tell it to:
 
 - Run the same test scope as 3a again.
 - For 3b and 3c: if the user chose "Find and start it" before, start the server again (the fix changed code). Else use the same URL. If it does not answer, return `blocked`.
-- Run the functional test (3b) again with the same test cases **only if the fix changed logic**.
+- Run the functional test (3b) again:
+  - **Always** run each case that the `fixer` fixed or corrected. Use the corrected expected result for a corrected case.
+  - Run all the other cases again **only if the fix changed logic**.
+  - Do not run again the cases that the `fixer` skipped.
 - Run the visual check (3c) again **only for the nodes with fixed differences**, and only if the fix changed UI files. Add a `## Re-check` section to `visual-check.md`.
 - Add a `## Re-test` section to the test result file.
 
@@ -304,32 +312,33 @@ If a test fails: continue the same `fixer` with the failure, then continue the s
 
 ## Failure handling
 
-| Step | Failure                                 | Action                                                                  |
-| ---- | --------------------------------------- | ----------------------------------------------------------------------- |
-| Any  | Subagent fails or returns no output     | Retry once with a new agent. If it fails again, stop and tell the user. |
-| 0    | Tree has changes from other work        | Soft. Ask the user (`--worktree` or continue).                          |
-| 0    | Branch checkout fails                   | Hard stop. Tell the user the error.                                     |
-| 0    | `git fetch` fails                       | Soft. Use the local `<base>` branch. Tell the user it can be old.       |
-| 0    | Worktree create fails (branch already checked out, path exists) | Hard stop. Tell the user the path. Ask to use that worktree or another branch. |
-| 0    | Dependency install fails                | Soft. Continue. Tell the `implementer` and `tester` that deps are missing. |
-| 1    | Cannot fetch ticket / plan file missing | Hard stop. Tell the user.                                               |
-| 1    | Spec shorthand matches 0 or 2+ files    | Hard stop. Ask the user which file.                                     |
-| 1    | Blocking open question                  | Hard stop. Ask the user.                                                |
-| 1    | Scout fails twice                       | Soft. Go to Step 2 without `<context>`. Note it.                        |
-| 1    | Figma links but no Figma MCP            | Soft. Ask the user to connect it, or continue without it.               |
-| 2    | Figma MCP not available                 | Soft. Implement from the brief and existing UI. Note it.                |
-| 3b, 3c | Server does not answer                | Soft. Ask the user: give the URL, let the tester find and start it, or skip. |
-| 3c   | App, login, or Figma not available      | Soft. Ask the user, else skip and report it.                            |
-| 3, 6 | Test fails                              | Fix loop (fixer → tester). After 3 rounds, stop and tell the user.      |
-| 3b   | Environment not available               | Soft. Ask the user, else skip and report it.                            |
-| 4    | Review agent fails twice                | Soft. Tell the user and continue with test fixes only.                  |
+| Step   | Failure                                                         | Action                                                                         |
+| ------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Any    | Subagent fails or returns no output                             | Retry once with a new agent. If it fails again, stop and tell the user.        |
+| 0      | Tree has changes from other work                                | Soft. Ask the user (`--worktree` or continue).                                 |
+| 0      | Branch checkout fails                                           | Hard stop. Tell the user the error.                                            |
+| 0      | `git fetch` fails                                               | Soft. Use the local `<base>` branch. Tell the user it can be old.              |
+| 0      | Worktree create fails (branch already checked out, path exists) | Hard stop. Tell the user the path. Ask to use that worktree or another branch. |
+| 0      | Dependency install fails                                        | Soft. Continue. Tell the `implementer` and `tester` that deps are missing.     |
+| 1      | Cannot fetch ticket / plan file missing                         | Hard stop. Tell the user.                                                      |
+| 1      | Spec shorthand matches 0 or 2+ files                            | Hard stop. Ask the user which file.                                            |
+| 1      | Blocking open question                                          | Hard stop. Ask the user.                                                       |
+| 1      | Scout fails twice                                               | Soft. Go to Step 2 without `<context>`. Note it.                               |
+| 1      | Figma links but no Figma MCP                                    | Soft. Ask the user to connect it, or continue without it.                      |
+| 2      | Figma MCP not available                                         | Soft. Implement from the brief and existing UI. Note it.                       |
+| 3b, 3c | Server does not answer                                          | Soft. Ask the user: give the URL, let the tester find and start it, or skip.   |
+| 3c     | App, login, or Figma not available                              | Soft. Ask the user, else skip and report it.                                   |
+| 3, 6   | Test fails                                                      | Fix loop (fixer → tester). After 3 rounds, stop and tell the user.             |
+| 3b     | Environment not available                                       | Soft. Ask the user, else skip and report it.                                   |
+| 5      | Functional failure not caused by the change                     | Soft. Skip it. Report the cause in the final summary.                          |
+| 4      | Review agent fails twice                                        | Soft. Tell the user and continue with test fixes only.                         |
 
 ## Final summary
 
 Tell the user, in short bullets:
 
 - What changed (files, behavior).
-- Test results: unit, integration, functional (or why skipped), and report paths.
+- Test results: unit, integration, functional (or why skipped), and report paths. For each functional failure that was skipped, give its cause (bug before the change, or environment).
 - Visual check: number of differences, fixed / skipped, and the `visual-check.md` path (or why skipped).
 - Review file path, number of findings, and how many fixed / skipped.
 - Overrides used, assumptions, and open items.

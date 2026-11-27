@@ -48,9 +48,26 @@ function getPythonVersion() {
   return 'Not available';
 }
 
+// Service folders link .claude/scripts to the kit. Use the real path to find the kit root.
+function getKitUpdateMessage() {
+  try {
+    const kitRoot = path.resolve(path.dirname(fs.realpathSync(__filename)), '..', '..', '..');
+    return execSync(`bash "${path.join(kitRoot, 'auto-update.sh')}"`, {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 30000,
+    })
+      .toString()
+      .trim();
+  } catch (error) {
+    return '';
+  }
+}
+
 function getGoVersion() {
   try {
-    const output = execSync('go version', { stdio: ['ignore', 'pipe', 'ignore'] })
+    const output = execSync('go version', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
       .toString()
       .trim();
 
@@ -87,7 +104,19 @@ async function main() {
       `- IMPORTANT: Include these environment information when prompting subagents to perform tasks.`,
     ].join('\n');
 
-    console.log(reminder);
+    const output = {
+      hookSpecificOutput: {
+        hookEventName: 'SessionStart',
+        additionalContext: reminder,
+      },
+    };
+    const updateMessage = getKitUpdateMessage();
+    if (updateMessage) {
+      output.systemMessage = updateMessage;
+      output.hookSpecificOutput.reloadSkills = true;
+    }
+
+    console.log(JSON.stringify(output));
     process.exit(0);
   } catch (error) {
     // Fail-open: log error but allow operation to continue

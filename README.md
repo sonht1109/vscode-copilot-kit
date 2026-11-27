@@ -15,11 +15,15 @@ A collection of MD files that helps interact with VSCode Copilot agent.
 
 #### 1. First time setup
 
-Clone the repo:
+Clone the repo and move it to the latest release:
 
 ```bash
 cd ~ && git clone git@github.com:sonht1109/vscode-copilot-kit.git
+~/vscode-copilot-kit/bin/vck update
 ```
+
+> [!IMPORTANT]
+> A new clone is on the `master` branch. The automatic update does not change a kit on a branch. Run `update` once after the clone to move the kit to the latest release tag.
 
 Expose the kit subcommand from `bin`:
 
@@ -54,7 +58,8 @@ Usage:
 
 Commands:
   setup [target]     Link kit files into the current folder
-  update             Pull latest kit changes in the kit root folder
+  update             Move the kit to the latest release (v* tag)
+  version            Show the kit version
   help               Show this help message
 
 Targets:
@@ -66,22 +71,22 @@ Targets:
 
 #### 2. Update the kit
 
-To get the latest changes, run update. You can run it from any folder:
+The kit updates itself. At session start, Claude Code, Copilot, and OpenCode check for a new release tag (at most one time each day) and apply it at the next session start. To update now, run this from any folder:
 
 ```bash
 vck update
 ```
 
-Update works only in the kit root folder. It does these steps:
+Update moves the kit to the latest `v*` tag and discards local changes in the kit. Ignored files stay, for example `*.local.*` files and `*-local/` folders. Service folders use symbolic links, so you do not need to run setup again.
 
-- Fetch `origin/master`.
-- Check out `master`.
-- Discard all local changes and untracked files in the kit. Ignored files stay, for example `*.local.*` files and `*-local/` folders.
-- Run `setup-config.sh` to update the config files in `~/.config/vscode-copilot-kit/`.
+> [!NOTE]
+>
+> - The automatic update runs only when the kit is on a release tag. A kit on a branch is not changed.
+> - When a config file in `config-versions.json` has a new version, update backs up your file as `<file>.bak-<date>` and replaces it. Copy your own rules back from the backup.
+> - If an update fails, see `~/.cache/vscode-copilot-kit/update.log`.
 
-Some config files have a version in `config-versions.json`. The version on your device is in `~/.config/vscode-copilot-kit/kit-state.json`. When the kit version is newer, setup and update back up your file as `<file>.bak-<date>` and replace it with the new example. Copy your own rules back from the backup file.
-
-Service folders use symbolic links, so they get the changes at once. You do not need to run setup again.
+> [!TIP]
+> To stop the automatic update, set `export KIT_AUTO_UPDATE=0`. To change how often the kit fetches, set `KIT_UPDATE_INTERVAL_MIN` (default: `1440`).
 
 That's it. You can start using the kit. Check the usage below to know how to use this kit.
 
@@ -280,6 +285,45 @@ echo 'export ATLASSIAN_API_KEY=<atlassian_api_key>' >> ~/.zshrc
 source ~/.zshrc
 ```
 
+## Notifications
+
+The kit can show a desktop notification when a session completes or when the agent asks for permission. This works in Claude Code and OpenCode.
+
+Install the notifier tool for your OS:
+
+- **macOS**: install `terminal-notifier`.
+
+  ```bash
+  brew install terminal-notifier
+  ```
+
+- **Linux**: install `notify-send`.
+
+  ```bash
+  # Debian / Ubuntu
+  sudo apt install libnotify-bin
+  # Fedora
+  sudo dnf install libnotify
+  # Arch
+  sudo pacman -S libnotify
+  ```
+
+Notifications are off by default. To turn them on, set `VCK_NOTIFY=1` in your shell profile:
+
+```bash
+export VCK_NOTIFY=1
+```
+
+For Claude Code only, you can set it in `.claude/settings.local.json`:
+
+```json
+{
+  "env": {
+    "VCK_NOTIFY": "1"
+  }
+}
+```
+
 ## Vibeguard
 
 Vibeguard puts placeholders like `__VG_<CATEGORY>_<12 hex chars>__` in place of secrets in tool output. The agent does not see the real values. The hook puts the real values back before a tool runs.
@@ -303,7 +347,6 @@ Sample config:
       { "value": "secret keyword", "category": "SECRET" }
     ],
     "regex": [{ "pattern": "(?i)acme-[0-9]{6}", "category": "ACME_ID" }],
-    "builtin": ["email", "uuid", "ipv4", "mac"],
     "exclude": ["example.com", "localhost", "127.0.0.1", "0.0.0.0"]
   }
 }
@@ -311,7 +354,6 @@ Sample config:
 
 - `keywords`: exact text to mask.
 - `regex`: patterns to mask. The `category` is used in the placeholder name.
-- `builtin`: opt-in rules, for example `email`, `uuid`, `ipv4`, `mac`. See `BUILTIN` in `shared/vibeguard/engine.mjs` for the full list.
 - `exclude`: values that are never masked.
 - `session.ttl`: how long a placeholder stays valid.
 - `block_unknown_placeholders`: stop a tool call that has a placeholder with no known value.

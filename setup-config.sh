@@ -84,5 +84,5 @@ install_versioned() {
 
 install_versioned agentignore "$SCRIPT_DIR/.agentignore.example" "$CONFIG_DIR/.agentignore" || true
 
-cp -n "$SCRIPT_DIR/vibeguard.config.json.example" "$CONFIG_DIR/vibeguard.config.json" || true
+install_versioned vibeguard "$SCRIPT_DIR/vibeguard.config.json.example" "$CONFIG_DIR/vibeguard.config.json" || true
 cp -n "$SCRIPT_DIR/.worktreeinclude.example" "$CONFIG_DIR/.worktreeinclude" || true

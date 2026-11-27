@@ -102,22 +102,6 @@ export const BUILTIN = new Map([
       category: "UUID",
     },
   ],
-  [
-    "ipv4",
-    {
-      pattern: String.raw`(?:\d{1,3}\.){3}\d{1,3}`,
-      flags: "",
-      category: "IPV4",
-    },
-  ],
-  [
-    "mac",
-    {
-      pattern: String.raw`(?:[0-9a-f]{2}:){5}[0-9a-f]{2}`,
-      flags: "i",
-      category: "MAC",
-    },
-  ],
 ]);
 
 // Credential rules. They are always on, also with no config file or with enabled=false.
@@ -232,7 +216,27 @@ export const BUILTIN_SECRETS = [
     category: "NPM_TOKEN",
   },
   {
-    pattern: String.raw`(?<=[a-z][a-z0-9+.\-]{0,31}://(?:[^:/\s]{1,64})?:)[^\s@/]{3,}(?=@)`,
+    pattern: String.raw`\bATATT[A-Za-z0-9_\-=]{20,}`,
+    flags: "",
+    category: "ATLASSIAN_API_TOKEN",
+  },
+  {
+    pattern: String.raw`\b[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])`,
+    flags: "",
+    category: "TELEGRAM_BOT_TOKEN",
+  },
+  {
+    pattern: String.raw`(?<=\bhttps?://)[0-9a-f]{32}(?::[0-9a-f]{32})?(?=@[a-z0-9.\-]+(?::[0-9]+)?/[0-9]+)`,
+    flags: "i",
+    category: "SENTRY_DSN",
+  },
+  {
+    pattern: String.raw`(?<=\bAuthorization['"]?\s*[:=]\s*['"]?(?:Basic|Bearer|Token)\s+)[A-Za-z0-9\-_.~+/]{8,}=*`,
+    flags: "i",
+    category: "AUTH_HEADER",
+  },
+  {
+    pattern: String.raw`(?<=[a-z][a-z0-9+.\-]{0,31}://(?:[^:/\s]{1,64})?:)[^\s/?#]{3,}(?=@)`,
     flags: "i",
     category: "URL_PASSWORD",
   },
@@ -434,34 +438,19 @@ export class PlaceholderSession {
 // Redact and restore
 // ============================================================================
 
-function subtractCovered(start, end, covered) {
-  if (start >= end) return [];
+// Covered text is kept as one flag for each character. Thus each check and each
+// update costs only the length of the match, not the count of earlier matches.
+function uncoveredRuns(start, end, covered) {
   const out = [];
-  let cur = start;
-  for (const c of covered) {
-    if (c.end <= cur) continue;
-    if (c.start >= end) break;
-    if (c.start > cur) out.push({ start: cur, end: Math.min(c.start, end) });
-    if (c.end >= end) {
-      cur = end;
-      break;
-    }
-    cur = Math.max(cur, c.end);
+  let runStart = -1;
+  for (let i = start; i < end; i++) {
+    if (covered[i]) {
+      if (runStart !== -1) out.push({ start: runStart, end: i });
+      runStart = -1;
+    } else if (runStart === -1) runStart = i;
   }
-  if (cur < end) out.push({ start: cur, end });
+  if (runStart !== -1) out.push({ start: runStart, end });
   return out;
-}
-
-function insertCovered(covered, span) {
-  if (span.start >= span.end) return covered;
-  const all = [...covered, span].sort((a, b) => a.start - b.start);
-  const merged = [];
-  for (const c of all) {
-    const last = merged.at(-1);
-    if (last && c.start <= last.end) last.end = Math.max(last.end, c.end);
-    else merged.push({ ...c });
-  }
-  return merged;
 }
 
 export function redactText(input, patterns, session) {
@@ -495,32 +484,32 @@ export function redactText(input, patterns, session) {
   found.sort((a, b) => b.start - a.start || b.end - a.end);
 
   // Existing placeholders are already covered, so no rule redacts them again.
-  let covered = [];
+  const covered = new Uint8Array(text.length);
   for (const ph of text.matchAll(getPlaceholderRegex(session.prefix))) {
-    covered = insertCovered(covered, {
-      start: ph.index,
-      end: ph.index + ph[0].length,
-    });
+    covered.fill(1, ph.index, ph.index + ph[0].length);
   }
   const planned = [];
   for (const m of found) {
-    for (const seg of subtractCovered(m.start, m.end, covered)) {
+    for (const seg of uncoveredRuns(m.start, m.end, covered)) {
       planned.push({
         ...seg,
         original: text.slice(seg.start, seg.end),
         category: m.category,
       });
-      covered = insertCovered(covered, seg);
+      covered.fill(1, seg.start, seg.end);
     }
   }
 
   planned.sort((a, b) => b.start - a.start);
-  let out = text;
+  const parts = [];
+  let tail = text.length;
   for (const m of planned) {
     m.placeholder = session.getOrCreatePlaceholder(m.original, m.category);
-    out = out.slice(0, m.start) + m.placeholder + out.slice(m.end);
+    parts.push(text.slice(m.end, tail), m.placeholder);
+    tail = m.start;
   }
-  return { text: out, matches: planned };
+  parts.push(text.slice(0, tail));
+  return { text: parts.reverse().join(""), matches: planned };
 }
 
 export function restoreText(input, session) {
