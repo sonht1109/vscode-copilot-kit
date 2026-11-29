@@ -38,8 +38,7 @@ get_go_version() {
 
 get_node_version() {
   local version
-  if command -v node &> /dev/null; then
-    version=$(node --version 2>&1)
+  if version=$(node --version 2>/dev/null); then
     echo "$version"
   else
     echo "Not available"

@@ -12,13 +12,13 @@
     "preToolUse": [
       {
         "type": "command",
-        "command": "node .github/scripts/hooks/agentignore-guard.mjs",
+        "command": "sh .github/scripts/hooks/global-node.sh node .github/scripts/hooks/agentignore-guard.mjs",
         "cwd": ".",
         "timeoutSec": 10
       },
       {
         "type": "command",
-        "command": "node .github/scripts/hooks/vibeguard.mjs pre",
+        "command": "sh .github/scripts/hooks/global-node.sh node .github/scripts/hooks/vibeguard.mjs pre",
         "cwd": ".",
         "timeoutSec": 10
       }
@@ -26,7 +26,7 @@
     "postToolUse": [
       {
         "type": "command",
-        "command": "node .github/scripts/hooks/vibeguard.mjs post",
+        "command": "sh .github/scripts/hooks/global-node.sh node .github/scripts/hooks/vibeguard.mjs post",
         "cwd": ".",
         "timeoutSec": 10
       },

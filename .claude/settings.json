@@ -10,7 +10,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/agentignore-guard.mjs",
+            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/agentignore-guard.mjs",
             "timeout": 15
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs pre",
+            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs pre",
             "timeout": 15
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/dev-rules-reminder.js"
+            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/dev-rules-reminder.js"
           }
         ]
       }
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs post",
+            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs post",
             "timeout": 15
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_input.file_path' | xargs npx prettier --write >/dev/null 2>&1"
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); [ -f \"$f\" ] && sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh npx --no-install prettier --write --ignore-unknown \"$f\" >/dev/null 2>&1; exit 0"
           }
         ]
       }
@@ -79,7 +79,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "FORCE_COLOR=1 node ${CLAUDE_PROJECT_DIR}/.claude/scripts/statusline.js",
+    "command": "FORCE_COLOR=1 sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/statusline.js",
     "padding": 0
   },
   "enabledPlugins": {

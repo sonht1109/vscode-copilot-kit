@@ -22,7 +22,7 @@ description: "Create a pull request for the changes made in the codebase. User h
 6. Prepare PR title and description
 7. Create the Pull Request
 8. Provide PR link to the user
-9. Watch the PR: assess and fix review comments, until the PR is mergeable. Do not merge.
+9. Watch the PR: assess and fix review comments, until the PR is mergeable and all review threads are resolved. Then ask the user to merge. Do not merge.
 
 ## Detailed steps
 
@@ -254,7 +254,7 @@ Delete `/tmp/pr_images/` after the PR is created.
 
 After creating the pull request, provide the link to the user along with a brief summary of the changes made in the PR. Then go to step 9. Tell the user that you will watch the PR for comments and checks.
 
-### 9. Watch the PR until it is mergeable
+### 9. Watch the PR until it is ready to merge
 
 Skip this step if `$watch` is `false`.
 
@@ -275,7 +275,12 @@ gh api user -q .login
 4. Open the state file `notes/pr-watch/<pr_number>.json`. Make it if it does not exist:
 
 ```json
-{ "handled": { "<comment_id>": "fixed|rejected|asked" }, "tries": { "<comment_id>": 0 }, "ci_reruns": {}, "last_sig": "" }
+{
+  "handled": { "<comment_id>": "fixed|rejected|asked" },
+  "tries": { "<comment_id>": 0 },
+  "ci_reruns": {},
+  "last_sig": ""
+}
 ```
 
 Use it to skip comments that are already handled. Do not commit it (`notes/` is not committed).
@@ -287,14 +292,21 @@ Use the same wait method as the Claude Code `/ship` and `/steward` commands. Do 
 The watcher polls the PR every 60 seconds and prints one line when the PR changes:
 
 ```bash
-pr=<pr_number>; prev='<last_sig>'
+pr=<pr_number>; owner=<owner>; repo=<repo>; prev='<last_sig>'
 while :; do
   sig=$(gh pr view $pr --json state,mergeable,mergeStateStatus,reviewDecision,headRefOid,comments,reviews,statusCheckRollup \
     -q '[.state,.mergeable,.mergeStateStatus,(.reviewDecision // ""),.headRefOid,(.comments|length),(.reviews|length),([.statusCheckRollup[]?|(.conclusion // .status // .state // "")]|join(","))]|join("|")')
+  open=$(gh api graphql -F owner=$owner -F repo=$repo -F n=$pr -f query='
+    query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){
+      reviewThreads(first:100){nodes{isResolved}}}}}' \
+    -q '[.data.repository.pullRequest.reviewThreads.nodes[]|select(.isResolved|not)]|length')
+  [ -n "$sig" ] && [ -n "$open" ] && sig="$sig|$open"
   [ -n "$sig" ] && [ "$sig" != "$prev" ] && { echo "CHANGED $sig"; exit 0; }
   sleep 60
 done
 ```
+
+The last field of `sig` is the number of unresolved review threads. Then a reviewer who resolves a thread also wakes you.
 
 How to run it:
 
@@ -349,12 +361,12 @@ Assess each comment from facts. **Do not guess.** Use two sources:
 
 Give each comment one verdict:
 
-| Verdict    | When                                                                                                  | Action                                                                   |
-| ---------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `valid`    | The code shows the problem, and the fix agrees with the requirement.                                  | Fix it (9.5).                                                            |
-| `invalid`  | The code or the requirement shows that the claim is wrong, or the change is already done.             | Do not change code. Reply with the evidence (file:line, requirement).    |
-| `out-of-scope` | The claim may be true, but the fix is not in the requirement (new feature, wide refactor).        | Do not change code. Reply that it is out of scope. Suggest a follow-up.  |
-| `unclear`  | You cannot prove or disprove it, the comment is not clear, or it needs a product or design decision. | Do not change code. Stop and ask the user (9.8).                         |
+| Verdict        | When                                                                                                 | Action                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `valid`        | The code shows the problem, and the fix agrees with the requirement.                                 | Fix it (9.5).                                                           |
+| `invalid`      | The code or the requirement shows that the claim is wrong, or the change is already done.            | Do not change code. Reply with the evidence (file:line, requirement).   |
+| `out-of-scope` | The claim may be true, but the fix is not in the requirement (new feature, wide refactor).           | Do not change code. Reply that it is out of scope. Suggest a follow-up. |
+| `unclear`      | You cannot prove or disprove it, the comment is not clear, or it needs a product or design decision. | Do not change code. Stop and ask the user (9.8).                        |
 
 If the evidence is not strong, the verdict is `unclear`. Do not pick `valid` or `invalid` to keep the loop going.
 
@@ -403,11 +415,22 @@ If a reply or resolve call fails, this is a soft failure. Log it, tell the user 
 
 Stop the loop and the watcher, and tell the user, when one of these is true:
 
-- **Mergeable**: `state: OPEN`, `mergeable: MERGEABLE`, `mergeStateStatus: CLEAN` (or `UNSTABLE`, where only checks that are not required fail), `reviewDecision` is `APPROVED` or empty, and no new comment is open. Tell the user: the PR is ready to merge, the link, and a short list of comments with the verdict of each. Say that you did not merge it. If `UNSTABLE`, name the failed checks.
-- **Merged or closed** by someone else: tell the user. Stop.
-- **Time limit**: 7 days with no mergeable state (the same limit as `/ship`). Tell the user the current status and what blocks it.
+- **Ready to merge**: all of these are true:
+  - `state: OPEN`, `mergeable: MERGEABLE`, and `mergeStateStatus: CLEAN` (or `UNSTABLE`, where only checks that are not required fail).
+  - `reviewDecision` is `APPROVED` or empty.
+  - All review threads are resolved (no thread with `isResolved: false` in 9.3).
+  - No new comment is open.
 
-If `mergeStateStatus` is `BLOCKED` only because a review is required, or `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED` with all comments handled, keep waiting (9.2).
+  Tell the user: the PR is ready to merge, the link, and a short list of comments with the verdict of each. Ask the user to merge it. Say that you did not merge it. If `UNSTABLE`, name the failed checks.
+
+- **Merged or closed** by someone else: tell the user. Stop.
+- **Time limit**: 7 days with no ready-to-merge state (the same limit as `/ship`). Tell the user the current status and what blocks it.
+
+Keep waiting (9.2) in these cases:
+
+- `mergeStateStatus` is `BLOCKED` only because a review is required.
+- `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, and all comments are handled.
+- Threads are still open after your reply (`invalid` or `out-of-scope`). The reviewer must reply or resolve them. A reply from the reviewer is a new comment: assess it (9.4).
 
 #### 9.8. Stop and ask
 

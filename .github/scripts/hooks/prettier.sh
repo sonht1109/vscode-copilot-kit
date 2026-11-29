@@ -14,7 +14,7 @@ TOOL_NAME=$(echo "$INPUT" | jq -r '.toolName? // empty')
 
 # only run if tool_name = edit or create, and file exists
 if [[ ("$TOOL_NAME" == "edit" || "$TOOL_NAME" == "create") && -n "$FILES" && -f "$FILES" ]]; then
-  npx prettier --write "$FILES" >/dev/null 2>&1
+  sh "$(dirname "$0")/global-node.sh" npx --no-install prettier --write --ignore-unknown "$FILES" >/dev/null 2>&1
 fi
 
 exit 0

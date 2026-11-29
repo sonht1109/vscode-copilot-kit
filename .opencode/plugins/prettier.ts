@@ -4,7 +4,10 @@ export const Prettier: Plugin = async ({ $, directory }) => {
   return {
     event: async ({ event }) => {
       if (event.type === "file.edited") {
-        await $`npx prettier --write ${event.properties.file} >/dev/null 2>&1`;
+        // Do not throw when prettier fails or cannot parse the file.
+        await $`npx --no-install prettier --write --ignore-unknown ${event.properties.file}`
+          .quiet()
+          .nothrow();
       }
     },
   };
