@@ -1,0 +1,19 @@
+# Model of each tier, per tool. Skills name a tier, not a model.
+# The skill reads this file when it starts a subagent, and sets that model.
+# Path: ~/.config/vscode-copilot-kit/model-tiers.conf (or $KIT_CONFIG_DIR/model-tiers.conf)
+#
+# Format: <tool>.<tier>=<model>
+# inherit, an empty value, or no line: do not set a model. The subagent uses the model of the main session.
+# A tool that cannot set a model for one subagent call (for example OpenCode) ignores this file.
+#
+# light:    mechanical work (simple edits, PR body links)
+# standard: tests, code search, PR creation, spec edits
+# main:     design, implementation, review, fixes
+
+claude.light=haiku
+claude.standard=sonnet
+claude.main=inherit
+
+opencode.light=
+opencode.standard=
+opencode.main=

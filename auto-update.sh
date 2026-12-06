@@ -69,6 +69,12 @@ main() {
       if grep -q "Replaced" "$LOG_FILE" 2>/dev/null; then
         note=" Some config files were replaced. Copy your own rules back from the backups. See $LOG_FILE"
       fi
+      if grep -q "Linked copied" "$LOG_FILE" 2>/dev/null; then
+        note="$note Copied kit files in service folders are now links to the kit. See $LOG_FILE"
+      fi
+      if grep -q "copied kit items are not linked" "$LOG_FILE" 2>/dev/null; then
+        note="$note Some copied kit files are not linked. Run: vck migrate"
+      fi
       echo "Agent kit updated: $current -> $latest.$note"
     else
       echo "Agent kit update to $latest failed. See $LOG_FILE, then run: vck update"

@@ -11,6 +11,7 @@ description: "Create a pull request for the changes made in the codebase. User h
 - $test_results: (optional) Paths to test result files from an earlier step (for example from `cook`). If provided, use them as the test evidence. Do not run the same tests again.
 - $watch: (optional) `true` or `false`. Default `true`. If `true`, do step 9 after the PR is created. If `false`, stop after step 8.
 - $pr_url: (optional) The URL of a PR that already exists. If provided, do only step 9 for this PR (watch mode). Skip steps 1 to 8.
+- $auto_merge: (optional) `true` or `false`. Default `true`. If `true`, step 9 merges the PR and deletes the branch when the PR is ready. It uses "squash and merge" if the repo allows it. Else it uses a different method that the repo allows (9.7.1). If `false`, step 9 stops at ready to merge and asks the user to merge.
 
 ## Core Guidelines
 
@@ -22,7 +23,7 @@ description: "Create a pull request for the changes made in the codebase. User h
 6. Prepare PR title and description
 7. Create the Pull Request
 8. Provide PR link to the user
-9. Watch the PR: assess and fix review comments, until the PR is mergeable and all review threads are resolved. Then ask the user to merge. Do not merge.
+9. Watch the PR: assess and fix review comments, fix failed checks and conflicts, until the PR is mergeable and all review threads are resolved. Then merge it (squash if allowed), delete the branch, and tell the user (if `$auto_merge` is `true`).
 
 ## Detailed steps
 
@@ -80,6 +81,8 @@ Use the #tool:execute to rebase the current branch onto the target branch provid
 ```bash
 git fetch origin && git rebase origin/<target_branch>
 ```
+
+If the rebase has a conflict, fix it as in "Fix a rebase conflict" (9.6).
 
 ### 5. Push the rebased branch to remote
 
@@ -258,7 +261,7 @@ After creating the pull request, provide the link to the user along with a brief
 
 Skip this step if `$watch` is `false`.
 
-A call of this skill is a clear request from the user to commit, push, and reply to review threads on this PR in this step. It is not a request to merge. **Never merge the PR.** Do not approve it. Do not change its base branch, title, or reviewers.
+A call of this skill is a clear request from the user to commit, push, fix conflicts, and reply to review threads on this PR in this step. If `$auto_merge` is `true`, it is also a clear request to merge the PR with a method that the repo allows (squash first) and delete its branch when the PR is ready (9.7). If `$auto_merge` is `false`, never merge the PR. Do not approve it. Do not change its base branch, title, or reviewers. Never bypass branch protection (no `--admin`).
 
 #### 9.1. Prepare
 
@@ -409,7 +412,29 @@ If a reply or resolve call fails, this is a soft failure. Log it, tell the user 
   - A flaky test or an infra error (timeout, network, runner): run it again one time (`gh run rerun <run_id> --failed`). Save it in `ci_reruns`. If it fails again, stop and tell the user (9.8).
   - Not related to the change, and not flaky (for example the base branch is broken): stop and tell the user (9.8).
 - **Pending check**: wait (9.2).
-- **Conflict** (`mergeable: CONFLICTING`, or `mergeStateStatus: BEHIND` when the branch must be up to date): rebase onto the target branch as in step 4. If the rebase is clean, run the related tests, then `git push --force-with-lease origin HEAD`. If there is a conflict, run `git rebase --abort`. Stop and tell the user (9.8).
+- **Conflict** (`mergeable: CONFLICTING`, or `mergeStateStatus: BEHIND` when the branch must be up to date): stop the watcher. Rebase onto the target branch as in step 4. If the rebase has a conflict, fix it (see below). Then run the related tests and lint, and push:
+
+```bash
+git push --force-with-lease origin HEAD
+```
+
+  Tell the user in the next status line that you rebased, and which files had a conflict. Start the watcher again (9.2).
+
+##### Fix a rebase conflict
+
+1. List the conflicted files: `git diff --name-only --diff-filter=U`.
+2. For each file, read both sides and the base. Find what each side changed: `git log -p origin/<target_branch> -- <file>` for the target side, and the PR commit for our side.
+3. Keep the intent of both sides. Keep the changes from the target branch, and apply the PR change on top of them. Do not drop a change from either side to make the conflict go away.
+4. Remove all conflict markers. Check with `git diff --check` and `grep -rn '^<<<<<<<\|^>>>>>>>' <files>`.
+5. For a lock file (`yarn.lock`, `package-lock.json`, `go.sum`), take the target side, then run the install command again to update it.
+6. Run `git add <files>` and `GIT_EDITOR=true git rebase --continue`. Do the same for each commit that has a conflict.
+7. Run the type check, the tests, and the lint for the conflicted files and the PR files. If they fail because of the merge, fix them in the same way (max 3 tries).
+
+Stop and ask the user (9.8) if one of these is true. Run `git rebase --abort` first:
+
+- The two sides change the same logic in different ways, and the requirement does not tell which one is correct.
+- The fix needs a product or design decision.
+- The tests still fail after 3 tries.
 
 #### 9.7. Exit check
 
@@ -421,7 +446,9 @@ Stop the loop and the watcher, and tell the user, when one of these is true:
   - All review threads are resolved (no thread with `isResolved: false` in 9.3).
   - No new comment is open.
 
-  Tell the user: the PR is ready to merge, the link, and a short list of comments with the verdict of each. Ask the user to merge it. Say that you did not merge it. If `UNSTABLE`, name the failed checks.
+  If `$auto_merge` is `false`: tell the user that the PR is ready to merge, the link, and a short list of comments with the verdict of each. Ask the user to merge it. If `UNSTABLE`, name the failed checks.
+
+  If `$auto_merge` is `true`: merge the PR (9.7.1).
 
 - **Merged or closed** by someone else: tell the user. Stop.
 - **Time limit**: 7 days with no ready-to-merge state (the same limit as `/ship`). Tell the user the current status and what blocks it.
@@ -432,13 +459,76 @@ Keep waiting (9.2) in these cases:
 - `reviewDecision` is `REVIEW_REQUIRED` or `CHANGES_REQUESTED`, and all comments are handled.
 - Threads are still open after your reply (`invalid` or `out-of-scope`). The reviewer must reply or resolve them. A reply from the reviewer is a new comment: assess it (9.4).
 
+##### 9.7.1. Merge
+
+1. Do not merge if `mergeStateStatus` is `UNSTABLE`. A failed check must be fixed first (9.6). If the failed check is not related to the change, stop and ask the user (9.8).
+2. Find the merge methods that the base branch allows. Read three sources:
+
+```bash
+# Repo settings
+gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed -q '.'
+# Ruleset rules on the base branch
+gh api repos/<owner>/<repo>/rules/branches/<base_branch> \
+  -q '[.[] | select(.type=="pull_request" or .type=="merge_queue" or .type=="required_linear_history") | {type, parameters}]'
+# Merge queue and classic branch protection
+gh api graphql -F owner=<owner> -F repo=<repo> -F n=<pr_number> -f query='
+query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){
+  isMergeQueueEnabled baseRef{branchProtectionRule{requiresLinearHistory}}}}}'
+```
+
+   Make the list of allowed methods:
+
+   - Start with the methods that are `true` in the repo settings: `squash`, `merge`, `rebase`.
+   - If a `pull_request` rule has `allowed_merge_methods`, keep only the methods in that list. If more than one rule has it, keep only the methods that are in all lists.
+   - If a `required_linear_history` rule exists, or `requiresLinearHistory` is `true`, remove `merge`.
+
+   If a ruleset or a GraphQL call fails (for example 403 or 404), this is a soft failure. Use the sources that worked.
+
+3. Pick the method:
+
+   - **Merge queue** (`isMergeQueueEnabled` is `true`, or a `merge_queue` rule exists): do not pick a method. The queue uses its own `merge_method`. Go to step 4 with no method flag.
+   - Else pick the first allowed method in this order: `squash`, `merge`, `rebase`.
+   - If no method is allowed, stop and ask the user (9.8).
+
+4. Merge and delete the branch.
+
+   | Method      | Command                                                                                     |
+   | ----------- | ------------------------------------------------------------------------------------------- |
+   | squash      | `gh pr merge <pr> --squash --delete-branch --subject "<pr_title> (#<pr_number>)"`           |
+   | merge       | `gh pr merge <pr> --merge --delete-branch`                                                  |
+   | rebase      | `gh pr merge <pr> --rebase --delete-branch`                                                 |
+   | merge queue | `gh pr merge <pr>` (adds the PR to the queue, or turns on auto-merge if checks are not done) |
+
+   If the command fails with an error that says the method is not allowed, remove that method from the list and go back to step 3. Do not count this as a failed merge.
+
+5. Check the result:
+
+```bash
+gh pr view <pr> --json state,mergedAt,mergeCommit -q '.'
+git ls-remote --heads origin <head_branch>
+```
+
+   - `state` must be `MERGED`. For a merge queue, the PR stays `OPEN` while it is in the queue. Wait with the watcher (9.2) until the state is `MERGED`. If the queue removes the PR (for example a check fails in the merge group), read the status again (9.3).
+   - If the merge fails for another reason (for example a new commit on the base branch, or a required check is not done), go back to 9.3 and read the status again. After 3 failed merges, stop and ask the user (9.8).
+   - When the state is `MERGED` and the remote branch still exists, delete it: `git push origin --delete <head_branch>`. If this fails, this is a soft failure. Tell the user.
+   - `--delete-branch` also deletes the local branch and checks out the base branch. For a merge queue, or if the local delete fails (for example in a worktree, or with uncommitted files), the local branch is left. This is a soft failure. Delete it with `git branch -D <head_branch>` only if it is not checked out. Else tell the user which local branch is left.
+
+6. Delete the state file `notes/pr-watch/<pr_number>.json`.
+7. Tell the user:
+   - The PR is merged. Give the link, the merge method (or "merge queue"), and the merge commit SHA.
+   - If the method is not `squash`, say why (for example "squash merge is not allowed by a ruleset").
+   - The branch is deleted (remote and local), or which one is left.
+   - A short list of comments with the verdict of each.
+   - Conflicts that you fixed, if any.
+
 #### 9.8. Stop and ask
 
 Stop the loop and ask the user when:
 
 - A comment is `unclear`.
 - A fix fails 3 times.
-- A rebase has conflicts, or a push fails after a rebase.
+- A rebase conflict cannot be fixed with confidence (see "Fix a rebase conflict"), or a push fails after a rebase.
+- A merge fails 3 times, or the base branch allows no merge method.
 - A check fails again after a rerun, or fails for a reason not related to the change.
 - `gh` fails 3 times in a row (auth, network, rate limit).
 
@@ -447,6 +537,6 @@ Give the user: the PR link, the problem, the comment links, your evidence, and t
 ## Tips
 
 - Load and use `/git` skills to perform git operations.
-- If there are any issue during the process (e.g., merge conflicts during rebase), inform the user with clear instructions on how to resolve the issue manually.
-- Never merge the PR, also when it is mergeable. Only the user merges.
+- If there is an issue that you cannot fix during the process, inform the user with clear instructions on how to resolve the issue manually.
+- Merge only in 9.7.1, only with a method that the repo allows, and only when `$auto_merge` is `true` and the PR is ready. Never merge with `--admin`.
 - If tools are not found, inform the user about the missing tools and suggest adding them to the repository instead of suggesting alternative tools.

@@ -44,14 +44,14 @@ cd ../<repo>-<branch>
 # Spec, implement, review, and open a PR in one flow
 /deliver IMP-1234 develop
 ```
-*Runs steps 1 to 4. The plan's `### Repos` table decides single-repo or multi-repo. For multi-repo, it builds each repo in its own folder in the table order, opens one PR per repo, and links the PRs. Stops when it needs you (blocking questions, spec approval, failed fix loops, rebase conflicts). Answer, and it continues. In a new session, run `/deliver IMP-1234` or `/deliver resume`. The state is in `notes/deliver/`.*
+*Runs steps 1 to 4. The plan's `### Repos` table decides single-repo or multi-repo. For multi-repo, it builds each repo in its own folder in the table order, opens one PR per repo, and links the PRs. When a PR is ready, it merges the PR in the table order. Use `--no-auto-merge` to merge by hand. Stops when it needs you (blocking questions, spec approval, failed fix loops, rebase conflicts). Answer, and it continues. In a new session, run `/deliver IMP-1234` or `/deliver resume`. The state is in `notes/deliver/`.*
 
 ## Commands
 - `/planning <JIRA_ticket>` – Generate feature plan
 - `/cook <plan_file | JIRA_ticket> [--worktree] [--base=<branch>]` – Implement, test, review, and fix (in a new worktree with `--worktree`)
 - `/worktree create <branch>` – Make a worktree at `../<repo>-<branch>`
 - `/create-pr <branch> <JIRA_ticket>` – Create PR
-- `/deliver <JIRA_ticket | plan_file> [branch] [--no-spec-gate]` – Spec, cook, and create PR, with resume
+- `/deliver <JIRA_ticket | plan_file> [branch] [--no-spec-gate] [--no-auto-merge]` – Spec, cook, create PR, and merge it when ready, with resume
 
 ---
 See also: [Code Review Workflow](./code-review-workflow.md) | [Pull Request Workflow](./pull-request-workflow.md)

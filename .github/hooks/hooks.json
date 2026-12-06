@@ -4,8 +4,8 @@
     "sessionStart": [
       {
         "type": "command",
+        "command": "bash .github/scripts/hooks/dev-rules-reminder.sh",
         "cwd": ".",
-        "bash": ".github/scripts/hooks/dev-rules-reminder.sh",
         "timeoutSec": 10
       }
     ],

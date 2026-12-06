@@ -25,4 +25,9 @@ if ! bash "$KIT_ROOT/setup-config.sh"; then
   exit 1
 fi
 
+# Link the kit items in service folders that old setup copied. A failure does not stop the update.
+if ! bash "$KIT_ROOT/migrate-copied-repos.sh"; then
+  echo "⚠️  Some copied kit items are not linked. Run 'vck migrate' again." >&2
+fi
+
 echo "✅ Post-update steps are done."

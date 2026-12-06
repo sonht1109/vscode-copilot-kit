@@ -13,6 +13,8 @@ Usage:
 Commands:
   setup [target]     Link kit files into the current folder
   update             Move the kit to the latest release (v* tag)
+  migrate [opts]     Link kit files that old setup copied into service folders
+                     Options: --dry-run, --force, or folder paths
   version            Show the kit version
   help               Show this help message
 
@@ -30,6 +32,7 @@ Examples:
   vck setup opencode
   vck setup all
   vck update
+  vck migrate --dry-run
 USAGE
 }
 
@@ -102,6 +105,13 @@ main() {
         esac
       fi
       bash "$KIT_ROOT/pull-update.sh"
+      ;;
+    migrate)
+      if [[ $# -eq 0 ]]; then
+        bash "$KIT_ROOT/migrate-copied-repos.sh" --force
+      else
+        bash "$KIT_ROOT/migrate-copied-repos.sh" "$@"
+      fi
       ;;
     version)
       git -C "$KIT_ROOT" describe --tags --always

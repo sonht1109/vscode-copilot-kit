@@ -8,40 +8,63 @@ description: >-
 
 Run three skills in order: `jira-to-spec` → `cook` → `create-pr`. Keep the progress in a state file, so the flow can stop for the user and continue later, also in a new session.
 
-The spec decides if the task is **single-repo** or **multi-repo** (its `### Repos` table). For a multi-repo task, run `cook` and `create-pr` once per repo, and link the PRs at the end. By default, the repos are done at the same time: one Claude session (worker) per repo, each in its own terminal tab (rex or tmux). Each worker cooks its repo, then opens and watches its own PR. See Phase 2.
+The spec decides if the task is **single-repo** or **multi-repo** (its `### Repos` table). For a multi-repo task, run `cook` and `create-pr` once per repo, and link the PRs at the end. By default, the repos are done at the same time, with two Claude sessions per repo, one after the other, each in its own terminal tab (rex or tmux):
+
+1. A **cook worker** cooks the repo, then closes its tab.
+2. After all repos are cooked, a new **PR worker** opens the PR and watches it until it is merged (by the worker with auto merge, else by the user). Then it reports to the orchestrator and closes its tab.
+
+The PR worker starts with a small context. A PR watch can take days and many wake-ups, and each wake-up reads the full context again. So the watch must not run in the large context of the cook session. See Phase 2.
+
+A single-repo task (or `--sequential`) cooks in this session. If rex or tmux is available, a PR worker still opens and watches the PR in a new tab (`pr_mode: worker`). Else this session does it (`pr_mode: local`).
 
 Why one spec and many cook sessions:
 
 - **Spec (shared context).** One session writes one spec for all repos. Contracts between the repos (API, queue, DB) are decided once, in one place. Questions go to the user once.
-- **Cook, PR, and watch (separate context).** Code, tests, and reviews fill the context fast. One session per repo keeps each context small and on one repo. The worker that cooked the repo knows its diff, tests, and review, so it also writes the PR and fixes the review comments and failed checks. The sessions share only files: the spec, the state file, the worker status files, the go file, and `<dwork>/cross-repo.md`.
+- **Cook, then PR and watch (separate contexts).** Code, tests, and reviews fill the context fast. One session per repo keeps each context small and on one repo. The PR worker gets the diff, tests, and review from the cook files, not from a long context. The sessions share only files: the spec, the state file, the worker status files, the go file, the redo files, and `<dwork>/cross-repo.md`.
 
 You are the **orchestrator**. Keep your context small. Pass file paths, not text. Read output files by section (`grep -n '^## '`, then a line range).
+
+## Files of this skill
+
+`<skill>` is the absolute base folder of this skill. Read a reference file only when you reach its phase. Do not read the worker files yourself, except `cook-repo.md` when this session cooks.
+
+| File                                 | Read by                                         | When                                             |
+| ------------------------------------ | ----------------------------------------------- | ------------------------------------------------ |
+| `<skill>/references/spec.md`         | Orchestrator                                    | `phase` is `spec` or `spec-gate`                 |
+| `<skill>/references/cook-repo.md`    | Orchestrator (sequential or local), cook worker | Build of a repo                                  |
+| `<skill>/references/worker.md`       | Cook worker                                     | Its whole session                                |
+| `<skill>/references/pr-worker.md`    | PR worker                                       | Its whole session                                |
+| `<skill>/references/pr-and-watch.md` | Orchestrator                                    | `phase` is `pr`, `link`, or `watch`              |
+| `<skill>/references/failures.md`     | Orchestrator                                    | A step fails and its text does not say what to do |
 
 ## Input
 
 ```
-/deliver <ticket | spec file | spec shorthand | raw requirement | resume> [target branch] [--no-spec-gate] [extra instructions]
+/deliver <ticket | spec file | spec shorthand | raw requirement | resume> [target branch] [--no-spec-gate] [--no-auto-merge] [extra instructions]
 ```
 
-| Input                       | Effect                                                                                                            |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| JIRA ticket (`[A-Z]+-\d+`)  | Full flow. Phase 1 makes the spec.                                                                                |
-| Raw requirement             | Full flow. Phase 1 makes the spec from the text.                                                                  |
-| Spec file or `spec IMP-123` | Skip Phase 1 and the spec gate. The user already has the spec.                                                    |
-| `resume`                    | Continue the newest state file with a `status` that is not `done`.                                                |
-| `--no-spec-gate`            | Do not stop for spec approval after Phase 1.                                                                      |
-| Target branch               | Default base branch for each repo, e.g. `develop`, `staging`. Default: `develop`. A base in the Repos table wins. |
-| Extra instructions          | Pass to `cook` as overrides.                                                                                      |
-| `--worktree`                | Pass to `cook`. Work in a new worktree per repo. Default: off.                                                    |
-| `--sequential`              | Multi-repo: cook the repos one at a time in this session. Default: parallel if rex or tmux is available.          |
+| Input                       | Effect                                                                                                                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| JIRA ticket (`[A-Z]+-\d+`)  | Full flow. Phase 1 makes the spec.                                                                                                              |
+| Raw requirement             | Full flow. Phase 1 makes the spec from the text.                                                                                                |
+| Spec file or `spec IMP-123` | Skip Phase 1 and the spec gate. The user already has the spec.                                                                                  |
+| `resume`                    | Continue the newest state file with a `status` that is not `done`.                                                                              |
+| `--no-spec-gate`            | Do not stop for spec approval after Phase 1.                                                                                                    |
+| `--no-auto-merge`           | Do not merge the PRs. Stop at ready to merge and ask the user to merge. Default: auto merge on (see `## Merge order` in `pr-worker.md`).         |
+| Target branch               | Default base branch for each repo, e.g. `develop`, `staging`. Default: `develop`. A base in the Repos table wins.                               |
+| Extra instructions          | Pass to `cook` as overrides.                                                                                                                    |
+| `--worktree`                | Pass to `cook`. Work in a new worktree per repo. Default: off.                                                                                  |
+| `--sequential`              | Multi-repo: cook the repos one at a time in this session. Default: parallel if rex or tmux is available. If neither is available, ask the user. |
 
 If a state file already exists for the ticket, resume it (see "Resume"). Do not start again.
 
 ## Authorization
 
-A `/deliver` call is a clear request from the user to commit, push, and open a PR for each repo in Phase 3, to edit those PRs in Phase 4, and to fix, commit, push, and reply to review comments on those PRs in Phase 5. It is never a request to merge. This applies only to Phases 3, 4, and 5 of this run. All other phases do not commit.
+A `/deliver` call is a clear request from the user to commit, push, and open a PR for each repo in Phase 3, to edit those PRs in Phase 4, and to fix, commit, push, and reply to review comments on those PRs in Phase 5. If `auto_merge` is `true`, it is also a clear request to merge each PR when it is ready, in the merge order, and delete its branch (create-pr 9.7.1). If `auto_merge` is `false`, it is never a request to merge. This applies only to Phases 3, 4, and 5 of this run. All other phases do not commit.
 
-In parallel mode, this also applies to each worker for its own repo (Phase 2w, steps 6 and 7), but only after the go file exists.
+With `pr_mode: worker`, this also applies to each PR worker for its own repo (`pr-worker.md`), but only after the go file exists. A cook worker never commits.
+
+Merge order: see the `## Merge order` section of `pr-worker.md`.
 
 ## State file
 
@@ -54,8 +77,10 @@ subject: filter-by-site
 target_branch: develop
 worktree_mode: false # true with --worktree
 spec_gate: true
+auto_merge: true # false with --no-auto-merge
 build_mode: parallel # parallel | sequential. Set in Phase 2.
 mux: rex # rex | tmux | none. Set in Phase 2.
+pr_mode: worker # worker | local. Set in Phase 2. worker: a PR worker tab opens and watches each PR.
 phase: spec # prep | spec | spec-gate | repos | build | pr | link | watch | done
 status: running # running | waiting-user | failed | done
 spec: /work/order-api/notes/specs/IMP-123-filter-by-site.spec.md
@@ -71,10 +96,12 @@ repos: # from the spec's Repos table, in order. One item for a single-repo task.
     cook_work: /work/order-api/notes/cook/IMP-123-filter-by-site/
     review: /work/order-api/notes/code-review/IMP-123-filter-by-site.md
     cooked: false # true after the gate in 2b passes
-    pane: # parallel mode: rex block ID or tmux pane ID of the worker
-    worker_status: <dwork>/workers/order-api.status.md # parallel mode
+    pane: # rex block ID or tmux pane ID of the live worker (cook worker, then PR worker)
+    local: false # true if this session does the rest of this repo (no worker), for example after a worker cannot start
+    worker_status: <dwork>/workers/order-api.status.md # parallel mode, or pr_mode: worker
+    worker_report: <dwork>/workers/order-api.report.md # pr_mode: worker, set in Phase 5p
     pr_url:
-    watch: # mergeable | merged | closed | timeout. Set in Phase 5.
+    watch: # mergeable | merged | closed | timeout. Set in Phase 5. With `pr_mode: worker`, the watch ends only at merged, closed, or timeout.
   - name: console
     path: /work/console
     base: develop
@@ -103,9 +130,17 @@ Rules:
 1. Find the state file in the home repo: `notes/deliver/<ticket>-*/state.md`, or for `resume`, the newest one that is not `done`. If you run inside a worktree, look in its main repo (`git rev-parse --path-format=absolute --git-common-dir`, then its parent folder).
 2. Read the frontmatter only.
 3. If `status: waiting-user`, the user's message is the answer to `pending`. Write the answer where the phase needs it (see each phase), log it, and clear `pending`.
-4. Continue at `phase`. In `build`, `pr`, and `watch`, continue at the first repo that is not done. Each step checks its outputs first and skips work that is already done. With `build_mode: parallel`: in `build`, go to 2p step 4 (wait); in `pr`, go to 3p; in `watch`, go to 5p. Do not start a worker again while its pane is live.
+4. Continue at `phase`. In `build`, `pr`, and `watch`, continue at the first repo that is not done. Each step checks its outputs first and skips work that is already done. With `build_mode: parallel`, in `build`, go to 2p step 4 (wait). With `pr_mode: worker`, in `pr`, go to 3p; in `watch`, go to 5p. With `pr_mode: local`, go to 3s and 5s. For `spec`, `spec-gate`, `pr`, `link`, and `watch`, read the reference file first (see "Files of this skill"). Do not start a worker again while its pane is live. A repo with `local: true` has no worker: continue its steps in this session (2p step 5a, 3p step 0, 5p step 0).
 
 ## Subagent rules
+
+**Model routing.** Each agent has a model tier: `light`, `standard`, or `main`. Do not write a model name yourself. Read the tier file one time, before the first agent: `$KIT_CONFIG_DIR/model-tiers.conf` if `KIT_CONFIG_DIR` is set, else `~/.config/vscode-copilot-kit/model-tiers.conf`. Its lines are `<tool>.<tier>=<model>`, where `<tool>` is the tool you run in (`claude` or `opencode`). When you start an agent, find the value for your tool and the agent's tier:
+
+- A model name: set it as the model of the agent (Claude Code: the `model` parameter).
+- `inherit`, an empty value, or no line: do not set a model. The agent uses the model of this session.
+- Your tool cannot set a model for one agent: do not set a model.
+
+If the file is missing or cannot be read, tell the user once and do not set models. This is a soft failure.
 
 Put these in each subagent prompt:
 
@@ -125,40 +160,7 @@ Put these in each subagent prompt:
 
 ## Phase 1 — Spec
 
-Skip if `spec` is set and the file exists.
-
-### 1a. Draft (subagent, inherit model)
-
-Tell the agent to use the `jira-to-spec` skill (it loads `planning`) for the ticket or raw requirement, with these changes:
-
-- Write the facts it found (with `file:line` references) to `<dwork>/spec-facts.md`.
-- If there are **blocking** questions: write them to `<dwork>/questions.md`, labeled `Q1`, `Q2`, …, each with a proposed answer and a short reason. Do not write the spec. Return `blocked`.
-- If there are no blocking questions: write the spec to `notes/specs/<ticket>-<subject>.spec.md`. Return the path.
-
-### 1b. Ask (main thread)
-
-If the agent returns `blocked`: show the questions from `questions.md` to the user, with the proposals. Ask the user to answer by label. Set `status: waiting-user` and `pending`. **Stop.**
-
-On resume: add the answers under each question in `questions.md` (`**Answer:** ...`).
-
-### 1c. Write (new subagent, inherit model)
-
-Only if `questions.md` has answers and the spec does not exist. Give the agent `spec-facts.md`, `questions.md`, and the input. Tell it to use the `planning` skill to write the spec from these files. It must not gather facts again unless a fact is missing. Write the spec to `notes/specs/<ticket>-<subject>.spec.md`.
-
-If the writer finds new blocking questions, go back to 1b. After 2 rounds of questions, stop and tell the user to finish the spec by hand.
-
-Set `spec`, then `phase: spec-gate` (or `phase: repos` if `spec_gate: false`).
-
-### 1d. Spec gate (main thread)
-
-Tell the user:
-
-- The spec path and a 3–5 line summary. Get the summary from the section headings and the requirement titles only (`grep -n '^#'`).
-- The `### Repos` table rows: **single-repo** or **multi-repo**, which repo gets which task groups, and the order.
-
-Ask the user to approve, or to edit the file and then say "continue". Set `status: waiting-user`. **Stop.**
-
-On resume: if the user asks for changes in the message, start a new subagent to apply them to the spec, then ask again. If the user approves, set `phase: repos`.
+Skip if `spec` is set and the file exists. Else read `<skill>/references/spec.md` and do it.
 
 ## Phase 1e — Repos (main thread)
 
@@ -181,248 +183,129 @@ Set `phase: build`.
 
 `cook` starts its own subagents, so it cannot run in a subagent. A subagent cannot start subagents. It runs in this session (sequential mode) or in a new Claude session per repo (parallel mode).
 
-Build all repos before any PR. Then a problem found in one repo (for example a wrong API contract) can still be fixed in another repo before its PR is open. In parallel mode, the go file (`<dwork>/workers/go`) is this barrier: a worker opens its PR only after the orchestrator writes the go file.
+Build all repos before any PR. Then a problem found in one repo (for example a wrong API contract) can still be fixed in another repo before its PR is open. With workers, the go file (`<dwork>/workers/go`) is this barrier: a PR worker opens its PR only after the orchestrator writes the go file.
 
-### Pick the build mode
+### Pick the build mode and the PR mode
 
-Do this once, when `build_mode` is not set:
+Do this once, when `build_mode` is not set.
 
-| Case                                                             | `build_mode` | `mux` |
-| ---------------------------------------------------------------- | ------------ | ----- |
-| Single-repo task, or `--sequential`                              | `sequential` | none  |
-| `claude` is not on `PATH` (`command -v claude`)                  | `sequential` | none  |
-| `REX_BLOCK` is set and `rex whoami --json` works                 | `parallel`   | rex   |
-| Else `TMUX` is set and `tmux display -p '#{session_name}'` works | `parallel`   | tmux  |
-| Else                                                             | `sequential` | none  |
+First find `mux`, the terminal tool that can open a new tab:
 
-If a multi-repo task falls back to `sequential`, tell the user why in one line. This is a soft failure: continue.
+| Case                                                             | `mux` |
+| ---------------------------------------------------------------- | ----- |
+| `claude` is not on `PATH` (`command -v claude`)                  | none  |
+| `REX_BLOCK` is set and `rex whoami --json` works                 | rex   |
+| Else `TMUX` is set and `tmux display -p '#{session_name}'` works | tmux  |
+| Else                                                             | none  |
 
-- **Sequential mode:** do 2a and 2b for each repo in `repos` with `cooked: false`, one repo at a time, in order.
+Then pick the modes:
+
+| Case                                        | `build_mode` | `pr_mode`                                   |
+| ------------------------------------------- | ------------ | ------------------------------------------- |
+| Single-repo task, or `--sequential`         | `sequential` | `worker` if `mux` is not none, else `local` |
+| Multi-repo, `mux` is rex or tmux            | `parallel`   | `worker`                                    |
+| Multi-repo, `mux: none`, `claude` on `PATH` | Ask the user | -                                           |
+| Multi-repo, `claude` not on `PATH`          | `sequential` | `local`                                     |
+
+If you must ask the user, ask one question (`AskUserQuestion`). Give two options in this order. Do not mark any option as recommended. Do not say which one is better.
+
+- **Install rex or tmux.** Tell the user to install one and start the session inside it. Then wait. When the user says it is done, run these tables again. If rex and tmux are still not usable, ask the question again.
+- **Stay in this session.** Set `build_mode: sequential`, `mux: none`, and `pr_mode: local`. Cook the repos one at a time here.
+
+If the user picks neither or does not answer, set `status: waiting-user` and `pending: "choose: install rex or tmux, or stay in one session"`, and stop. This is a hard stop, because the choice is the user's.
+
+For a multi-repo task with `claude` not on `PATH`, do not ask. Tell the user why in one line and continue. This is a soft failure.
+
+- **Sequential mode:** read `<skill>/references/cook-repo.md`. Do 2a and 2b for each repo in `repos` with `cooked: false`, one repo at a time, in order. When all repos are cooked:
+  - `pr_mode: worker`: do 2s.
+  - `pr_mode: local`: set `phase: pr`. Read `<skill>/references/pr-and-watch.md` and go to 3s.
 - **Parallel mode:** do 2p.
 
-### 2a. Run cook
+### 2s. Release the PRs to PR workers (sequential mode, `pr_mode: worker`)
 
-Load the `cook` skill and follow it, with these inputs and changes:
+The cook of each repo ran in this session, so this context is large. A PR worker opens and watches each PR in a new tab with a small context.
 
-- Input: the absolute spec file path, plus `overrides` from the state.
-- Flags:
-  - `--repo=<path>` and `--base=<base>` of this repo.
-  - Multi-repo only: `--scope=<name>`. Cook then does only the task groups of this repo.
-  - `--worktree` if `worktree_mode: true`.
-- Multi-repo only: tell cook the branches of the repos that are already built. A functional test in this repo can need them (for example the console calls the new API). If cook needs a running service from another repo, it asks the user.
-- Cook Step 0 sets the branch. By default it works in the repo folder and makes a new branch from `origin/<base>` if the repo is on a protected branch. With `--worktree`, it makes a new worktree next to the repo (`../<repo>-<branch>`). Right after Step 0, set `branch` (and `worktree`) of this repo in the state.
-- When cook stops to ask the user, set `status: waiting-user` and `pending` first.
-- After cook makes its `<work>` folder, set `cook_work` and `review` of this repo in the state.
+1. Make `<dwork>/workers/`. Make `<dwork>/cross-repo.md` with one heading `# Cross-repo notes` if it does not exist.
+2. For each repo without `pr_url`: set `worker_status` to `<dwork>/workers/<name>.status.md`. Write that file in the format of `<skill>/references/worker.md` step 2, from the state: `repo`, `status: cooked`, `branch`, `worktree`, `cook_work`, `review`, `updated`. Leave the other fields empty.
+3. Write the go file (`<dwork>/workers/go`, one line: the date and time).
+4. For each of these repos: start a PR worker (see "Start a worker session" in 2p), and set `pane` to its ID. If a PR worker cannot start (2 tries), set `local: true` for this repo. This session opens and watches its PR (3p step 0, 5p step 0).
+5. Tell the user the tab names, and that they can say "resume deliver" here at any time.
+6. Set `phase: pr` and `status: running`. Read `<skill>/references/pr-and-watch.md` and go to 3p.
 
-On resume, skip cook Step 0. Use `worktree` as cook's `<repo>` if it is set, else `path`. Check that `<repo>` is on `branch`. If the worktree path is gone, or the repo is on another branch, stop and ask the user.
-
-On resume, use the files in `cook_work` to find where to start. Do not run a done step again:
-
-| Files in `cook_work`                                         | Start at |
-| ------------------------------------------------------------ | -------- |
-| No `implementation.md`                                       | Step 1   |
-| `implementation.md`, but no test result or no review file    | Step 3/4 |
-| Review file without `## Resolution`                          | Step 5   |
-| `## Resolution` with fixes, test result without `## Re-test` | Step 6   |
-| All of the above are done                                    | 2b       |
-
-### 2b. Gate after cook
-
-Read only the `## Resolution` sections of the review file and `visual-check.md`, and the summary lines of the test result files. Stop and ask the user if one of these is true:
-
-- A test that the change caused still fails.
-- A critical or major finding is skipped, or a major visual difference is skipped.
-- The fix loop stopped after 3 rounds.
-
-Else set `cooked: true` for this repo and go to the next repo. When all repos are cooked, set `phase: pr`. No stop is needed.
+If a step fails before a PR worker starts (for example a file cannot be written), this is a soft failure: set `pr_mode: local`, tell the user in one line, and go to 3s.
 
 ### 2p. Parallel build (orchestrator)
 
-The orchestrator (this session) starts one **worker** session per repo. Each worker runs cook for its repo in its own terminal tab, then (after the go file) opens and watches its PR. The user answers the questions of a worker in that tab. The orchestrator does not run cook, does not run git in the repos, and does not run create-pr while the workers run.
+The orchestrator (this session) starts one **cook worker** session per repo. Each cook worker runs cook for its repo in its own terminal tab, then closes its tab. After all repos are cooked, the orchestrator writes the go file and starts one **PR worker** session per repo. The user answers the questions of a worker in that tab. The orchestrator does not run cook, does not run git in the repos, and does not run create-pr while the workers run.
+
+**Start a worker session.** Start the session in the repo folder (`worktree` if set, else `path`), without focus. Use the tab name and the one-line prompt of the worker kind:
+
+| Kind        | Tab name    | Prompt                                                                                                   |
+| ----------- | ----------- | -------------------------------------------------------------------------------------------------------- |
+| Cook worker | `<name>`    | `Read <skill>/references/worker.md and do it for repo <name>. State file: <state file path>.`            |
+| PR worker   | `<name>-pr` | `Read <skill>/references/pr-worker.md and do it for repo <name>. State file: <state file path>.`         |
+
+Do not tell a worker to load the deliver skill. It reads only its own file.
+
+| `mux` | Command                                                                                     | Save as `pane`      |
+| ----- | ------------------------------------------------------------------------------------------- | ------------------- |
+| rex   | `rex window new <tab> -c <dir> --focus=false --json -- zsh -ic 'claude "<prompt>"'`         | `.block_ids[0]`     |
+| tmux  | `tmux new-window -d -P -F '#{pane_id}' -n <tab> -c <dir> "zsh -ic \"claude '<prompt>'\""` | the printed pane ID |
+
+Start `claude` through an interactive zsh (`zsh -ic`). Then `~/.zshrc` runs and the worker gets the same env as the user's terminal (for example `GH_TOKEN`). If you start `claude` directly, it gets the env of the rex server or tmux server, and `gh` and `git push` can fail.
+
+Set `pane` and log one line per worker. If the start fails, retry once. If it fails again, set `local: true` for this repo. This session does the rest of that repo (cook in step 5a, PR in 3p step 0, watch in 5p step 0).
+
+Steps:
 
 1. **Write the shared files.** Make `<dwork>/workers/`. Make `<dwork>/cross-repo.md` with one heading `# Cross-repo notes` if it does not exist. Delete an old `<dwork>/workers/go` file if `phase` is `build`.
-2. **Start the workers.** For each repo with `cooked: false` and no live `pane`:
-   - Set `worker_status` to `<dwork>/workers/<name>.status.md`. Delete an old status file for this repo first, so a stale `cooked` is not read.
-   - Start the session in the repo folder (`worktree` if set, else `path`), with the tab named after the repo and without focus. The prompt is one line:
-
-     ```
-     Load the deliver skill. Do Phase 2w (Worker) for repo <name>. State file: <state file path>.
-     ```
-
-     | `mux` | Command                                                                        | Save as `pane`      |
-     | ----- | ------------------------------------------------------------------------------ | ------------------- |
-     | rex   | `rex window new <name> -c <dir> --focus=false --json -- claude "<prompt>"`     | `.block_ids[0]`     |
-     | tmux  | `tmux new-window -d -P -F '#{pane_id}' -n <name> -c <dir> "claude '<prompt>'"` | the printed pane ID |
-
-   - Set `pane` and log one line per worker. If the start fails, retry once. If it fails again, cook that repo in sequential mode after the other workers end.
-3. **Tell the user** the tab names, that each tab may ask for permission or for answers, and that they can say "resume deliver" here at any time.
+2. **Start the cook workers.** For each repo with `cooked: false`, `local: false`, and no live `pane`:
+   - Set `worker_status` to `<dwork>/workers/<name>.status.md`. If no redo file exists for this repo, delete an old status file first, so a stale `cooked` is not read.
+   - Start a cook worker (see above).
+3. **Tell the user** the tab names, that each tab may ask for permission or for answers, that a cook tab closes itself when its repo is cooked, and that they can say "resume deliver" here at any time.
 4. **Wait.** Run a background poll (every 60 s) that ends when each `worker_status` file has `status: cooked`, `blocked`, or `failed`, or when its pane is gone (rex: `rex block inspect <pane>` fails; tmux: the ID is not in `tmux list-panes -a -F '#{pane_id}'`). Give the user a short progress line about every 5 minutes (the `status` of each worker). Set `status: waiting-user` and `pending: "workers running"` before the wait, so a new session can resume here.
 5. **Collect.** For each repo, read only the frontmatter of its `worker_status` and copy `branch`, `worktree`, `cook_work`, and `review` to the state.
-   - `cooked`: do the gate in 2b for this repo.
+   - `cooked`: the cook worker did the gate (2b). Set `cooked: true` for this repo. A gone pane is normal here: the cook worker closed its tab.
+   - `cooked`, pane gone, and `<dwork>/workers/<name>.redo.md` exists: the worker closed before it read the redo file. Set `cooked: false` and start its cook worker again (step 2).
    - `blocked` or `failed`: show the `reason` to the user. The user can answer in the worker tab and the worker continues, or the user tells you what to do.
-   - Pane gone and no end status: the session ended early. Ask the user to start it again (go to step 2 for this repo) or to cook it in sequential mode. Cook resumes from its files (see the table in 2a).
-6. **Cross-repo notes.** If `<dwork>/cross-repo.md` has open entries, show them to the user. For each change that the user accepts, update the spec, set `cooked: false` for the affected repo, and send the change to its worker:
-   - Pane live: write the override to `<dwork>/workers/<name>.redo.md`. The worker waits for the go file, so it reads the redo file and cooks again (Phase 2w step 5).
-   - Pane gone: start its worker again (step 2) with the override in the prompt.
+   - Pane gone and no end status: the session ended early. Ask the user to start it again (step 2 for this repo) or to cook it in this session (set `local: true`). Cook resumes from its files.
+   - **Local repos (step 5a).** When each worker has an end status, read `<skill>/references/cook-repo.md` and do 2a and 2b here for each repo with `local: true` and `cooked: false`, one at a time. The workers do not commit, so they do not block git here.
+6. **Cross-repo notes.** If `<dwork>/cross-repo.md` has open entries, show them to the user. For each change that the user accepts, update the spec, set `cooked: false` for the affected repo, and send the change to it:
+   - Not `local`: write the override to `<dwork>/workers/<name>.redo.md`. If its pane is live, the cook worker reads the file before it closes. If its pane is gone, start its cook worker again (step 2). It reads the redo file first.
+   - `local: true`: run 2a and 2b again here, with the override. Cook resumes from its files and does only the change.
 
    Mark the entry `resolved`. Go back to step 4.
 
-7. When all repos are cooked and `cross-repo.md` has no open entries: check that each worker pane is live, and start a new worker (step 2) for a pane that is gone. Its status file stays, so it continues at the PR. Then write the go file (`<dwork>/workers/go`, one line: the date and time). Set `phase: pr` and `status: running`, clear `pending`. Do not close the worker tabs.
+7. **Release the PRs.** When all repos are cooked, `cross-repo.md` has no open entries, and no redo file is left:
+   1. Write the go file (`<dwork>/workers/go`, one line: the date and time).
+   2. For each repo with `local: false`: start a PR worker (see above) and set `pane` to its ID. If the old cook tab is still open (its close failed), tell the user to close it.
+   3. Set `phase: pr` and `status: running`, clear `pending`. Read `<skill>/references/pr-and-watch.md` and go to 3p.
 
-## Phase 2w — Worker (one repo, its own session)
+## Phases 3 to 5 — PR, link, watch
 
-You run in a session that the orchestrator started for one repo. You are not the orchestrator. Do not edit the state file.
-
-1. Read the state file frontmatter. Find your repo in `repos`. If the `worker_status` file exists, continue from it (it is a resume):
-   - `pr_url` is set: go to step 7.
-   - `status: cooked`: go to step 5.
-   - Else: continue cook (step 3).
-2. Write `worker_status` now, and again after each cook step, after each PR step, and before each stop:
-
-   ```markdown
-   ---
-   repo: order-api
-   status: running # running | waiting-user | blocked | cooked | pr-open | watching | done | failed
-   step: 3 # cook step
-   branch: feat/IMP-123
-   worktree:
-   cook_work: /work/order-api/notes/cook/IMP-123-filter-by-site/
-   review: /work/order-api/notes/code-review/IMP-123-filter-by-site.md
-   pr_url:
-   watch: # mergeable | merged | closed | timeout
-   reason: "" # why blocked or failed, 1–3 lines
-   updated: 2026-11-26 10:05
-   ---
-   ```
-
-3. Do 2a for your repo, with these changes:
-   - Write to `worker_status`, not to the state file.
-   - When cook asks the user, set `status: waiting-user`, then ask in this session. The user is here.
-   - **Other repos are read-only.** Do not edit, commit, or switch branches in them.
-   - **Contract change.** If you find that the spec contract is wrong or missing (API, queue, DB, shared type), and the fix is in another repo or changes the spec: do not change the other repo or the spec. Add an entry to `<dwork>/cross-repo.md` (`## <date> <your repo>: <title>`, what is wrong, the proposed change, `status: open`). If your work can continue with the current contract, continue. Else set `status: blocked` with the reason and stop.
-   - **Dependency for a test.** If a functional test needs a change from another repo (for example the console calls the new API), read that repo's `worker_status`. If its `status` is not `cooked` or later (`pr-open`, `watching`, `done`), ask the user: wait, run the service by hand, or skip the test (record it as skipped in the test result).
-4. Do the gate in 2b for your repo. If the gate fails, set `status: blocked` with the reason, tell the user in this tab, and stop. Else set `status: cooked`.
-5. **Wait for the go file.** Tell the user in this tab that the repo is cooked, and that the PR opens after all repos are cooked. Run a background poll (every 60 s) that ends when `<dwork>/workers/go` or `<dwork>/workers/<name>.redo.md` exists.
-   - Redo file: read the override, then delete the file. Set `status: running` and do step 3 again with the override. Cook resumes from its files and does only the change.
-   - Go file: go to step 6.
-
-   Do not commit or push before the go file exists.
-
-6. **Open the PR.** Use the `create-pr` skill yourself (not in a subagent), with the inputs and rules of Phase 3s (in this repo, no `cd` needed), and `$watch: false`. Set `pr_url` and `status: pr-open`. If create-pr is blocked (rebase conflict, push rejected, `gh` fails), set `status: waiting-user` with the reason, and ask the user in this tab.
-7. **Watch the PR.** Set `status: watching`. Do step 9 of `create-pr` with `$pr_url` and the spec file as the requirement. When step 9 stops to ask, set `status: waiting-user`, then ask in this tab. When the watch ends, set `watch` (`mergeable`, `merged`, `closed`, or `timeout`) and `status: done`.
-   - The orchestrator edits only the PR body (Phase 4). Do not change the `**Related PRs:**` line.
-   - A fix that needs a change in another repo is a contract change: add an entry to `cross-repo.md` (step 3). Do not change the other repo.
-8. Tell the user in this tab: the PR link, the watch result, and to merge the PR if it is ready. Do not merge.
-
-## Phase 3 — PR for each repo
-
-### 3p. Parallel mode (orchestrator waits)
-
-The workers open the PRs (Phase 2w step 6). Do not run create-pr here.
-
-1. Set `status: waiting-user` and `pending: "workers opening PRs"`. Run a background poll (every 60 s) that ends when each `worker_status` has a `pr_url`, or `status: waiting-user`, `blocked`, or `failed`, or its pane is gone.
-2. Copy each `pr_url` to the state.
-3. A worker that is not done: show its `reason`. The user answers in the worker tab. A gone pane: ask the user to start the worker again (2p step 2). Then go back to step 1.
-4. When all repos have a `pr_url`: set `status: running`, clear `pending`. Set `phase: link`.
-
-### 3s. Sequential mode (subagent, `sonnet`)
-
-For each repo in `repos` without `pr_url`, in order, start one agent. Give it the `create-pr` skill with:
-
-- `$target_branch`: the `base` of this repo.
-- `$jira_ticket`: the ticket.
-- `$requirement`: the spec file path. It must not fetch JIRA again. Multi-repo only: tell it that this PR covers only the task groups of this repo.
-- `$watch`: `false`. Phase 5 watches the PRs.
-- `$test_results`: the test result files in this repo's `cook_work` (and the screenshots in `cook_work/visual/` as image evidence, after masking). It must use them and not run the tests again, unless it can add a real test result.
-
-Also tell it:
-
-- Work in this repo's `worktree` if it is set, else its `path`: `cd` there before each command.
-- Multi-repo only: add a `**Related PRs:**` line under the JIRA ticket line, with the other repo names. Phase 4 adds the links.
-- If the rebase has conflicts: run `git rebase --abort`, list the conflicting files, and return `blocked`.
-- If the push is rejected or `gh` fails: return `blocked` with the error (mask secrets).
-
-On `blocked`: tell the user the problem and the steps to fix it. Set `status: waiting-user`. **Stop.** On resume, run Phase 3 again for this repo. A commit that is already done is not made again.
-
-On `done`: set `pr_url` of this repo. When all repos have a `pr_url`: set `phase: link` (multi-repo) or `phase: watch` (single-repo).
-
-## Phase 4 — Link PRs (multi-repo only, subagent, `sonnet`)
-
-Give the agent the list of repos and their `pr_url`. For each PR:
-
-- Get the body (`gh pr view <url> --json body`).
-- Replace the `**Related PRs:**` line with the links to the other PRs, in the Repos table order. If the line is missing, add it under the JIRA ticket line.
-- Save the body (`gh pr edit <url> --body-file <file>`).
-
-A failure here is soft. Give the user the links to add by hand. Then set `phase: watch`.
-
-## Phase 5 — Watch PRs
-
-### 5p. Parallel mode (orchestrator waits)
-
-The workers watch and fix their own PRs (Phase 2w step 7).
-
-1. Set `status: waiting-user` and `pending: "workers watching PRs"`. Run a background poll (every 60 s) that ends when a `worker_status` changes `status`, or a pane is gone, or `cross-repo.md` gets an open entry. Give the user a short progress line about every 5 minutes (the `status` of each worker).
-2. Worker `done`: copy its `watch` to the state.
-3. Worker `waiting-user`, `blocked`, or `failed`: show its `reason`. The user answers in the worker tab.
-4. Open entry in `cross-repo.md`: show it to the user. On accept, update the spec and mark the entry `resolved`. Tell the user to give the change to the worker of the affected repo in its tab.
-5. Pane gone and no `watch`: ask the user to start the worker again (2p step 2). It continues at the watch from its status file.
-6. Go back to step 1 until all repos have a `watch` value.
-
-### 5s. Sequential mode (main thread)
-
-Do step 9 of the `create-pr` skill for each repo, with `$pr_url` set to its `pr_url`. Use the spec file as the requirement.
-
-- Watch all PRs at the same time: one background watcher per PR.
-- Fix one repo at a time. `cd` to its `worktree` (or `path`) before each command.
-- When step 9 stops and asks the user, set `status: waiting-user` and `pending`. On resume, continue at Phase 5 with the same `notes/pr-watch/` state files.
-- Set `watch: mergeable | merged | closed | timeout` for each repo when its watch ends.
-- Multi-repo: a fix in one repo can need a change in another repo. Do not change the other repo. Ask the user.
-
-When all repos have a `watch` value, set `phase: done`, `status: done`. Do not merge.
+Read `<skill>/references/pr-and-watch.md` and do the phase in `phase`.
 
 ## Failure handling
 
-| Phase | Failure                                             | Action                                                                                                            |
-| ----- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Any   | Subagent fails or returns no output                 | Retry once with a new agent. If it fails again, set `failed` and stop.                                            |
-| Any   | State file cannot be written                        | Hard stop. Tell the user. Without state, resume is not possible.                                                  |
-| 0     | `gh` not logged in                                  | Soft. Warn and continue. Phase 3 checks again.                                                                    |
-| 1     | Cannot fetch the ticket                             | Hard stop. Tell the user.                                                                                         |
-| 1     | Blocking questions                                  | Stop and ask. After 2 rounds, ask the user to finish the spec by hand.                                            |
-| 1e    | Repo path is not a git repo                         | Hard stop. Ask for the path, or to clone the repo.                                                                |
-| 2     | Worktree cannot be made                             | Hard stop (cook Step 0). Tell the user.                                                                           |
-| 2     | Worktree gone, or repo on another branch on resume  | Hard stop. Ask the user.                                                                                          |
-| 2     | Cook stops (questions, env, 3 failed rounds)        | Stop and ask. Resume from the cook files of that repo.                                                            |
-| 2     | A later repo needs a change in an earlier one       | Set `cooked: false` for the earlier repo and run cook there again with an override for the change. Tell the user. |
-| 2p    | rex or tmux not usable, or `claude` not on `PATH`   | Soft. Use sequential mode. Tell the user in one line.                                                             |
-| 2p    | A worker cannot start (2 tries)                     | Soft. Cook that repo in sequential mode after the other workers end.                                              |
-| 2p    | Worker pane gone without an end status              | Ask the user: start the worker again (cook resumes from its files), or cook the repo in sequential mode.          |
-| 2p    | Worker `blocked` or `failed`                        | Show the reason. The user answers in the worker tab, or tells the orchestrator what to do.                        |
-| 2p    | Open entry in `cross-repo.md`                       | Ask the user. On accept: update the spec, set `cooked: false` for the affected repo, send it a redo file.         |
-| 2p    | Worker pane gone before the go file                 | Start a new worker. It continues from its status file.                                                            |
-| 3p/5p | Worker blocked on its PR or its watch               | Show the reason. The user answers in the worker tab.                                                              |
-| 5p    | A PR fix needs a change in another repo             | Ask the user. On accept: update the spec. The user gives the change to that repo's worker.                        |
-| 3     | Rebase conflict, push rejected, `gh` fails          | Stop and ask. Run Phase 3 again for that repo on resume.                                                          |
-| 4     | PR body edit fails                                  | Soft. Give the user the links.                                                                                    |
-| 5     | Unclear comment, failed fix, conflict, failed check | Stop and ask (create-pr 9.8). Resume Phase 5 for that repo.                                                       |
+Each step says what to do when it fails. For a case that the step does not cover, read `<skill>/references/failures.md`.
 
 ## Final summary
 
 When `phase: done`, tell the user in short bullets:
 
-- For each repo: PR link, branch, and watch result (mergeable, merged, closed, or timeout). Tell the user that the PRs are not merged. Ask the user to merge each PR that is ready (mergeable, all threads resolved), in the merge order. With `--worktree`: the worktree path, and tell the user to remove it with the `worktree` skill after the PR is merged.
+- For each repo: PR link, branch, and watch result (mergeable, merged, closed, or timeout). Merged: give the merge commit SHA. With `auto_merge: false`: tell the user that the PRs are not merged, and ask the user to merge each PR that is ready (mergeable, all threads resolved), in the merge order. With `--worktree`: the worktree path, and tell the user to remove it with the `worktree` skill after the PR is merged.
 - Multi-repo: the merge order (the Repos table order).
 - Spec path.
-- What changed, test results, and review findings (fixed / skipped) per repo. Take these from cook's final summaries.
+- What changed, test results, and review findings (fixed / skipped) per repo. Take these from each `worker_report` if it is set, else from cook's final summaries.
 - Assumptions and open items.
 - The `<dwork>` path.
 
 ## Constraints
 
-- Do not merge the PRs.
+- Merge a PR only with `auto_merge: true`, only in the merge order, and only with create-pr 9.7.1. Never merge with `--admin`. With `auto_merge: false`, do not merge.
 - Do not remove the worktrees.
-- Do not commit or push before Phase 3. In parallel mode, a worker does not commit or push before the go file exists.
-- Parallel mode: the orchestrator does not run git or create-pr in a repo while its worker runs. It only edits PR bodies in Phase 4. A worker does not edit the state file, the spec, or other repos.
+- Do not commit or push before Phase 3. A worker does not commit or push before the go file exists.
+- The orchestrator does not run git or create-pr in a repo that has a worker. For those repos, it only edits PR bodies in Phase 4. Repos with `local: true` have no worker, so the orchestrator does all their steps. A worker does not edit the state file, the spec, or other repos.
+- The orchestrator does not close the worker tabs. A cook worker closes its own tab after `status: cooked`. A PR worker closes its own tab only after its PR is merged or closed and its status is `done`.
 - Do not show secrets, tokens, or passwords in notes, reports, or messages. Mask them.
 - Do not refer to the JIRA ticket in code comments.

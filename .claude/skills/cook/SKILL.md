@@ -9,7 +9,7 @@ Take one task from input to tested, reviewed code.
 
 You are the **orchestrator**. You do not do the step work yourself. You give each step to a subagent, read its output file, and decide the next step. Do the steps in order. Do not skip a step unless this file says so.
 
-**Cost rule:** the cost of an agent is about its context size × its number of turns. Text that an agent reads early is paid again on every later turn. So keep each context small: give file paths, not text; start a new agent instead of continuing a large one; use a smaller model where the work is mechanical.
+**Cost rule:** the cost of an agent is about its context size × its number of turns. Text that an agent reads early is paid again on every later turn. So keep each context small: give file paths, not text; start a new agent instead of continuing a large one; use a smaller model tier where the work is mechanical.
 
 ## Input
 
@@ -56,38 +56,53 @@ Flags are not overrides. Do not write them to `overrides.md`. One exception: for
 - `<brief>`: the requirement file. For a plan file input, it is the plan file path. For other inputs, it is `<work>/brief.md`.
 - `<inputs>`: `<brief>`, plus `<work>/overrides.md` if it exists. Give `<inputs>` to every agent that needs the requirement.
 - `<context>`: `<work>/context.md`. A short map of the code to change (see Step 1).
+- `<skill>`: the absolute base folder of this skill. The agent role files are in `<skill>/references/agents/`.
 
 Subagents share data **only through files**. Each subagent writes its result to a file and returns a short summary. You pass file paths to the next subagent, not long text.
 
 ## Subagents
 
-| Agent         | Steps        | Model    | Reuse                                                    |
-| ------------- | ------------ | -------- | -------------------------------------------------------- |
-| `analyst`     | 1            | inherit  | No. Not used for a plan file input.                      |
-| `scout`       | 1            | `sonnet` | No. Plan file input only, when the plan has no code map. |
-| `implementer` | 2            | inherit  | No.                                                      |
-| `tester`      | 3, 6         | `sonnet` | Only inside one fix loop (Step 6 rounds).                |
-| `reviewer`    | 4            | inherit  | No. Always a new agent, so the review is not biased.     |
-| `fixer`       | 5, fix loops | inherit  | Only inside one fix loop (Step 5 → 6 rounds).            |
+| Role          | Steps        | Tier       | Reuse                                                    |
+| ------------- | ------------ | ---------- | -------------------------------------------------------- |
+| `analyst`     | 1            | `main`     | No. Not used for a plan file input.                      |
+| `scout`       | 1            | `standard` | No. Plan file input only, when the plan has no code map. |
+| `implementer` | 2            | `main`     | No.                                                      |
+| `tester`      | 3, 6         | `standard` | Only inside one fix loop (Step 6 rounds).                |
+| `reviewer`    | 4            | `main`     | No. Always a new agent, so the review is not biased.     |
+| `fixer`       | 5, fix loops | `main`     | Only inside one fix loop (Step 5 → 6 rounds).            |
 
-"inherit" means: do not set the `model` parameter.
+**Model routing.** Each agent has a model tier: `light`, `standard`, or `main`. Do not write a model name yourself. Read the tier file one time, before the first agent: `$KIT_CONFIG_DIR/model-tiers.conf` if `KIT_CONFIG_DIR` is set, else `~/.config/vscode-copilot-kit/model-tiers.conf`. Its lines are `<tool>.<tier>=<model>`, where `<tool>` is the tool you run in (`claude` or `opencode`). When you start an agent, find the value for your tool and the agent's tier:
+
+- A model name: set it as the model of the agent (Claude Code: the `model` parameter).
+- `inherit`, an empty value, or no line: do not set a model. The agent uses the model of this session.
+- Your tool cannot set a model for one agent: do not set a model.
+
+If the file is missing or cannot be read, tell the user once and do not set models. This is a soft failure.
 
 Do not continue the `implementer` for fixes. After Step 2 its context is large, and each extra turn costs a lot. A new `fixer` reads `implementation.md` and the finding files and starts small.
 
-### Rules for every subagent prompt
+Do not continue an agent that was idle for more than 1 hour. Its cache is gone, and the next turn writes its full context again at a high price. Start a new agent of the same role and give it the result files of the old one.
 
-Put all of these rules in each prompt:
+### Agent prompts
 
-- `<repo>`, `<work>` folder, input file paths, output file path, and the skills to load. All paths absolute.
-- **Work only in `<repo>`.** Run commands with `cd <repo> && ...` or `git -C <repo> ...`. Do not edit files in the main repo when `<repo>` is a worktree.
+The instructions of each role are in `<skill>/references/agents/`. Do not copy them into the prompt. Each prompt has only:
+
+- This line: "Read `<skill>/references/agents/common.md` and `<skill>/references/agents/<role file>`, then do the task." Use absolute paths.
+- `<repo>`, `<work>`, the input file paths, and the output file path. All paths absolute.
 - Current environment info (date, OS, cwd, tool versions).
-- **Read with care:**
-  - Read each input file one time. Do not read it again with another tool.
-  - For source files, find the lines first (`grep -n`), then read only that range (`Read` with offset/limit, or `sed -n`). Do not `cat` whole source files or many files in one command.
-  - Do not read a file again if it did not change.
-- **Git is read-only:** do not run `git stash`, `reset`, `checkout`, `restore`, `clean`, `rebase`, `commit`, or `push`. Other agents work in the same tree at the same time. To check behavior on the base ref, use `git worktree add <scratchpad>/base <base-ref>`, run the check there, then `git worktree remove` it.
-- Mask secrets in all files and messages.
-- Return a summary of 15 lines or less: status (done / blocked / failed), output file path, and open questions. The details go in the output file.
+- Facts for this run that the role file asks for (Figma links, test scope, server URL, the user's answer).
+
+| Role          | Role file              |
+| ------------- | ---------------------- |
+| `analyst`     | `analyst.md`           |
+| `scout`       | `scout.md`             |
+| `implementer` | `implementer.md`       |
+| `tester` 3a   | `tester-unit.md`       |
+| `tester` 3b   | `tester-functional.md` |
+| `tester` 3c   | `tester-visual.md`     |
+| `reviewer`    | `reviewer.md`          |
+| `fixer`       | `fixer.md`             |
+| `tester` 6    | `retester.md`          |
 
 ## Step 0 — Prepare
 
@@ -141,78 +156,37 @@ The plan is already the result of requirement analysis. Do not start an `analyst
 - Write `<work>/overrides.md` if the input has overrides or `--scope`.
 - If the plan does not list the files to change, start a `scout` (see below). Else go to Step 2.
 
-### JIRA ticket or raw requirement (`analyst`)
+### JIRA ticket or raw requirement (`analyst`, tier `main`)
 
-Prompt the agent to:
+Start an `analyst`. It writes `<work>/brief.md` and `<context>`.
 
-- **JIRA ticket**: use the `jira-ticket-analysis` skill to build the brief.
-- **Raw requirement**: restate it as short requirements and acceptance criteria.
-- Write `<work>/brief.md`: requirements, acceptance criteria, technical notes, a `## Design` section with each Figma link (full URL with `node-id`) and what it shows, open questions.
-- Write `<context>` (format below).
-
-After the agent returns: read only the `Open questions` section of `brief.md` (`grep` or a line range). If an open question blocks the work, ask the user, then add the answer to `brief.md`. If it does not block, keep the assumption in the brief and continue.
+After the agent returns: read only the `## Open questions` section of `brief.md` (`grep` or a line range). If an open question blocks the work, ask the user, then add the answer to `brief.md`. If it does not block, keep the assumption in the brief and continue.
 
 ### Figma check
 
 If the brief has Figma links, check that the Figma MCP tools are available (search the tool list for `figma`). If they are not, ask the user to connect Figma, or to continue without it. Without Figma, Step 2 builds from the brief and the existing UI, and Step 3c is skipped.
 
-### Scout (`scout`, model `sonnet`)
+### Scout (`scout`, tier `standard`)
 
 Read-only. Give it `<inputs>`. It writes `<context>` and does not change code.
 
-### `<context>` format
+## Step 2 — Implement (`implementer`, tier `main`)
 
-Keep it short (aim for less than 150 lines). No full file contents.
-
-- Files to change or add, each with the line ranges that matter.
-- Patterns to copy: one similar existing feature, with file paths and line ranges (e.g. an existing handler, repository, and test file of the same kind).
-- Related test files, and the commands to run them (unit, integration, type check, lint).
-- Traps found (e.g. shared enums with snapshot tests, env vars, migration setup).
-
-## Step 2 — Implement (`implementer`)
-
-Give the agent `<inputs>`, `<context>`, and the Figma links. Tell it to:
-
-- Start from `<context>`. Read more code only for gaps.
-- Follow the existing code style, naming, and patterns of the repo.
-- Use `figma-implementation` for each Figma link. Implement each node against its link, not against a guess.
-- Update or add unit tests for the changed code with `test-writing`. Prefer to extend existing tests over adding new overlapping ones.
-- Check its own work with: the type check, the unit tests it wrote or changed, and lint on the changed files. **Do not run integration tests.** Step 3a runs them.
-- Keep the change scoped to the brief. Do not refactor unrelated code.
-- Write `<work>/implementation.md`: changed files, behavior change, test files touched, base ref for the diff, and known gaps. For UI changes, also add a `## UI pages` section: for each Figma link, the app route and the steps to reach the state it shows (for example "open the edit modal of the first row").
+Give the agent `<inputs>`, `<context>`, and the Figma links. It writes `<work>/implementation.md`.
 
 ## Steps 3 and 4 — Test and review, in parallel
 
 Steps 3a, 3b, 3c, and 4 do not depend on each other. **Start all of them in the same message.** Wait until all of them return, then go to Step 5.
 
-One exception: 3b (UI test) and 3c both use the one Playwright browser. If both run, give them to **one** `tester` agent, which does 3b and then 3c. Two agents in one browser break each other's steps.
+One exception: 3b (Console UI) and 3c both use the one Playwright browser. If both run, give them to **one** `tester` agent, which does 3b and then 3c. Two agents in one browser break each other's steps.
 
-### 3a. Unit / integration tests (`tester`, model `sonnet`)
+### 3a. Unit / integration tests (`tester`, tier `standard`)
 
-Give it `<inputs>` and `<work>/implementation.md`.
+Give it `<inputs>` and `<work>/implementation.md`. It writes `<work>/test-result.md`.
 
-- Run the unit and integration test files related to the change. Do not run the whole suite.
-- Run lint only on the changed files.
-- If a test fails, check whether it also fails on the base ref (use a worktree, see the git rule). Report pre-existing failures separately.
-- The `tester` does not change source code. It reports failures.
-- Write `<work>/test-result.md` (section `## 3a`).
+### 3b. Functional test (`tester`, tier `standard`, only when a live environment is available)
 
-### 3b. Functional test (`tester`, model `sonnet`, only if the repo has a functional test setup)
-
-Give it `<inputs>` and `<work>/implementation.md`. Use the functional test setup of the repo (API test scripts, e2e tests, or a project skill for API or UI tests):
-
-- Backend change → API test.
-- UI change → UI test.
-- Both → two `tester` agents in parallel.
-- No functional test setup → skip 3b and say so in the final summary.
-
-Rules:
-
-- **Draft the test cases from `<inputs>` (the requirement), not from the code.** The test must check what the feature should do, not what the code does now. Cover the happy path, error cases, and edge cases from the acceptance criteria.
-- Follow the repo conventions for the report location and format.
-- Do not start a server on your own. If the server does not answer, return `blocked` with the URL (see "Server down" below). If the orchestrator tells you to start it: find the start command in `<repo>` (repo docs, `package.json` scripts, `Makefile`), run it in the background, wait until the URL answers, and stop it after the test.
-- If the environment is not available (server cannot start, no URL, no credentials), return `blocked` with what is missing.
-- Write `<work>/test-result-functional.md`: test cases, pass/fail per case, report paths, and failure details.
+Give it `<inputs>` and `<work>/implementation.md`, and the kind: backend or Console UI. Both → two `tester` agents in parallel. It writes `<work>/test-result-functional.md`.
 
 If 3b is blocked: ask the user for the missing item. If the user cannot give it, skip 3b and say so in the final summary.
 
@@ -222,85 +196,33 @@ If 3b is blocked: ask the user for the missing item. If the user cannot give it,
 - **Find and start it**: the tester finds the start command in `<repo>`, starts the server, and stops it after the test.
 - **Skip**: skip this test and report it in the final summary.
 
-Then continue the same tester with the answer.
+Then continue the same tester with the answer. Exception: if the tester was idle for more than 1 hour, its cache is gone. Start a new tester with the answer instead.
 
-### 3c. Visual check (`tester`, model `sonnet`, UI changes with Figma links only)
+### 3c. Visual check (`tester`, tier `standard`, UI changes with Figma links only)
 
 Skip if the change has no UI files, the brief has no Figma links, or the Figma MCP is not available.
 
-Give it `<inputs>`, `<work>/implementation.md` (with its `## UI pages` section), and the Figma links. If the repo has a project skill for UI tests, tell it to use that skill to start the browser, log in, and move between pages. Tell it to:
-
-- Check at most 5 Figma nodes. Pick the ones that cover the most of the change.
-- For each node:
-  - Get the Figma screenshot (`get_screenshot`) and the frame size (`get_metadata`).
-  - Open the app page in Playwright at the same viewport width. Go to the same state (for example open the modal, fill the form, show the error).
-  - Take a screenshot of the page or of the element.
-  - Compare the two screenshots. Check: elements that are missing or extra, layout and order, text and labels, colors, font size and weight, spacing, icons, and states (empty, loading, error, disabled).
-- Do not report differences that come from data (real rows instead of sample rows, other names or numbers), or from browser font rendering.
-- Give each difference a severity:
-  - **major**: a missing or extra element, a wrong layout, wrong text, a wrong color, or a missing state.
-  - **minor**: a small spacing, size, or alignment difference.
-- Save the screenshots in `<work>/visual/`. Do not change source code.
-- If the app does not answer, return `blocked` (see "Server down" in 3b). If the orchestrator tells you to start it, do it as in 3b. If 3b runs in the same agent, keep the server running from 3b to 3c.
-- If the app cannot start, the URL or login is missing, or Figma fails: return `blocked` with what is missing.
-- Write `<work>/visual-check.md`: for each node, the Figma link, the app route, the screenshot paths, and the differences with severity and the likely file.
+Give it `<inputs>`, `<work>/implementation.md`, and the Figma links. It writes `<work>/visual-check.md` and the screenshots in `<work>/visual/`.
 
 If 3c is blocked: ask the user for the missing item. If the user cannot give it, skip 3c and say so in the final summary.
 
-### 4. Independent code review (`reviewer`)
+### 4. Independent code review (`reviewer`, tier `main`)
 
-Start a **new** agent. Give it:
+Start a **new** agent. Give it `<inputs>`, the repo path, the base ref, and the output path `<repo>/notes/code-review/<jira-ticket>-<subject>.md`. Do not give `implementation.md`, test results, or your opinion of the code.
 
-- The instruction to use the `code-review-ocr` skill with:
-  - repo: the repo path
-  - diff target: workspace mode if the change is not committed, else range from the base ref to `HEAD`
-  - requirement: `<inputs>`. Tell it that `overrides.md` wins over the plan, so it does not report an override as a mismatch.
-  - output path: `notes/code-review/<jira-ticket>-<subject>.md`
-- Do not give `implementation.md`, test results, or your opinion of the code.
-
-The skill checks the diff against the requirement before quality checks, checks breaking changes and cross-service impact, and writes findings with severity critical / major / minor / nit. If `ocr` cannot run, the skill reviews without it and notes this in the file.
-
-## Step 5 — Assess and fix (`fixer`)
+## Step 5 — Assess and fix (`fixer`, tier `main`)
 
 Skip this step if all 3a tests pass (or fail only on the base ref too), all functional cases pass, the review has no findings, and the visual check has no differences.
 
-Start a **new** `fixer`. Give it `<inputs>`, `<work>/implementation.md`, `<work>/test-result.md`, `<work>/test-result-functional.md` (if it exists), the review file, and `<work>/visual-check.md` (if it exists). Tell it to:
-
-- Fix every 3a test failure that the change caused.
-- **Find the cause of each failed functional case before you fix it.** Trace the failed call through the code and compare the result with the requirement in `<inputs>`. Then decide:
-  - **Caused by the change** (the failed path is in the diff, or the diff breaks it): fix the code.
-  - **Wrong test case** (the expected result does not match the requirement): do not change code. Write the correct expected result. The Step 6 `tester` runs the case again with it.
-  - **Bug before the change** (the failed path is not in the diff and the diff does not touch its flow): skip. Report it.
-  - **Environment or test data** (missing data, wrong config, a service that does not answer): skip. Report what is missing.
-- **Assess each review finding before you fix it.** Do not accept a finding only because the reviewer wrote it. For each finding, check:
-  - Is it true? Read the code at the given line and trace the real flow. The reviewer can be wrong or can miss context.
-  - Is it correct against the requirement? Compare the finding with the requirement in `<inputs>`. A finding that goes against the requirement is wrong, even if it looks like good practice. An override in `overrides.md` wins over the plan.
-  - Is it in scope of `<inputs>`?
-  - Is the fix worth it? Compare the benefit with the risk and size of the change.
-  - Is the suggested fix correct? Does it still meet the requirement? Will it break other behavior or go against the repo patterns? If the suggested fix is not good, use a better fix.
-- Assess each visual difference the same way. Use the Figma link as the source of truth: get the design values (`get_design_context`) for the node before you fix it. Do not fix a difference that comes from data.
-- Decide for each finding: **fix** (true, correct against the requirement, in scope, and worth it) or **skip** (wrong, against the requirement, out of scope, a matter of taste, or not worth the risk). Give a one-line reason for each decision.
-- Fix only the findings marked **fix**. Update the related tests if the fix needs it.
-- Check its own work with the type check and the unit tests of the changed files.
-- Add a `## Resolution` section at the end of the review file: each finding, its decision (fixed / skipped), and the reason. Do the same in `visual-check.md`. In `test-result-functional.md`, add the same section: each failed case, its cause, its decision (fixed / test case corrected / skipped), and the reason.
-- Return: whether code changed, whether the change touched **logic** or only naming, comments, types, or style, whether it changed UI files, and the IDs of the functional cases it fixed or corrected.
+Start a **new** `fixer`. Give it `<inputs>`, `<work>/implementation.md`, `<work>/test-result.md`, `<work>/test-result-functional.md` (if it exists), the review file, and `<work>/visual-check.md` (if it exists). It adds `## Resolution` sections to the result files, and returns whether code changed, whether the change touched logic or UI files, and the functional cases it fixed or corrected.
 
 Read only the `## Resolution` sections. If you disagree with a skip on a critical or major finding (or a major visual difference, or a failed functional case), tell the `fixer` to fix it, or ask the user.
 
 If no code changed and no functional test case was corrected, skip Step 6.
 
-## Step 6 — Re-test after fixes (`tester`, model `sonnet`)
+## Step 6 — Re-test after fixes (`tester`, tier `standard`)
 
-Do this step only if Step 5 changed code or corrected a functional test case. Start a **new** `tester` (one for 3a scope, one for 3b and 3c scope if needed, in parallel). Give it `<inputs>`, `<work>/implementation.md`, the review file, and the earlier test result files (with their `## Resolution` sections). Tell it to:
-
-- Run the same test scope as 3a again.
-- For 3b and 3c: if the user chose "Find and start it" before, start the server again (the fix changed code). Else use the same URL. If it does not answer, return `blocked`.
-- Run the functional test (3b) again:
-  - **Always** run each case that the `fixer` fixed or corrected. Use the corrected expected result for a corrected case.
-  - Run all the other cases again **only if the fix changed logic**.
-  - Do not run again the cases that the `fixer` skipped.
-- Run the visual check (3c) again **only for the nodes with fixed differences**, and only if the fix changed UI files. Add a `## Re-check` section to `visual-check.md`.
-- Add a `## Re-test` section to the test result file.
+Do this step only if Step 5 changed code or corrected a functional test case. Start a **new** `tester` (one for 3a scope, one for 3b and 3c scope if needed, in parallel). Give it `<inputs>`, `<work>/implementation.md`, the review file, the earlier test result files, its scope, whether the fix changed logic or UI files, and whether the user chose "Find and start it" before. It adds a `## Re-test` section to the test result file.
 
 If a test fails: continue the same `fixer` with the failure, then continue the same Step 6 `tester`. After 3 failed rounds, stop and tell the user.
 

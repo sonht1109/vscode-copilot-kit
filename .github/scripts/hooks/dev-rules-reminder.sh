@@ -69,6 +69,8 @@ main() {
   local update_message=$(get_kit_update_message)
   local system_message=""
   if [[ -n "$update_message" ]]; then
+    update_message="${update_message//\\/\\\\}"
+    update_message="${update_message//\"/\\\"}"
     system_message="\"systemMessage\": \"$update_message\","
   fi
 

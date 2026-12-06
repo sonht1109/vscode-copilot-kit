@@ -10,6 +10,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # TARGET_DIR = where you executed the script from
 TARGET_DIR="$(pwd)"
 
+# Old CLI versions pass --copy or --link after they pull the kit. Finish that update. Do not run setup.
+for arg in "$@"; do
+  case "$arg" in
+    -cp|--copy|-ln|--link)
+      bash "$SCRIPT_DIR/legacy-update.sh"
+      exit $?
+      ;;
+  esac
+done
+
 # Setup in the kit folder deletes the kit source files. Stop here.
 if [[ "$(pwd -P)" == "$(cd "$SCRIPT_DIR" && pwd -P)" ]]; then
   echo "❌ Do not run setup in the kit folder. Run it in a service folder." >&2

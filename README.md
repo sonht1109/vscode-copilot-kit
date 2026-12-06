@@ -59,6 +59,8 @@ Usage:
 Commands:
   setup [target]     Link kit files into the current folder
   update             Move the kit to the latest release (v* tag)
+  migrate [opts]     Link kit files that old setup copied into service folders
+                     Options: --dry-run, --force, or folder paths
   version            Show the kit version
   help               Show this help message
 
@@ -84,6 +86,7 @@ Update moves the kit to the latest `v*` tag and discards local changes in the ki
 > - The automatic update runs only when the kit is on a release tag. A kit on a branch is not changed.
 > - When a config file in `config-versions.json` has a new version, update backs up your file as `<file>.bak-<date>` and replaces it. Copy your own rules back from the backup.
 > - If an update fails, see `~/.cache/vscode-copilot-kit/update.log`.
+> - Old setup copied the kit files into service folders. The first update after this change replaces those copies with links, one time only. It finds the folders in the Claude Code projects list (`~/.claude.json`) and in the root folders of `KIT_MIGRATE_ROOTS` (a `:` list, for Copilot and OpenCode). Copies move to `~/.cache/vscode-copilot-kit/migrate-backup/`. Files that git tracks do not change. To run it again, use `vck migrate`. To see the changes first, use `vck migrate --dry-run`.
 
 > [!TIP]
 > To stop the automatic update, set `export KIT_AUTO_UPDATE=0`. To change how often the kit fetches, set `KIT_UPDATE_INTERVAL_MIN` (default: `1440`).
@@ -416,21 +419,70 @@ Step-by-step guides for common development tasks:
 
 ## Docs
 
-- Skills:
-  - [code-review-ocr]()
-  - [cook]()
-  - [create-pr]()
-  - [deliver]() (unstable: not tested end to end yet)
-  - [figma-implementation]()
-  - [git]()
-  - [jira-ticket-analysis]()
-  - [jira-to-spec]()
-  - [markdown]()
-  - [planning]()
-  - [review-pr-ocr]()
-  - [sentry]()
-  - [test-writing]()
-  - [worktree]()
+- Skills (source files in `.github/skills/`):
+  - [code-review-ocr](./.github/skills/code-review-ocr/SKILL.md) - Review a diff with open-code-review, against the requirement.
+  - [cook](./.github/skills/cook/SKILL.md) - Implement, test, review, and fix one task, with one subagent for each step.
+  - [create-pr](./.github/skills/create-pr/SKILL.md) - Open a PR and watch it until it is ready to merge.
+  - [deliver](./.github/skills/deliver/SKILL.md) - From a ticket to merged PRs, in one or more repos. See [Deliver](#deliver).
+  - [developer](./.github/skills/developer/SKILL.md) - Backend conventions and Figma-to-code.
+  - [git](./.github/skills/git/SKILL.md) - Commit messages, branch names, and PR rules.
+  - [jira-ticket-analysis](./.github/skills/jira-ticket-analysis/SKILL.md) - Collect the requirements of a JIRA ticket.
+  - [jira-to-spec](./.github/skills/jira-to-spec/SKILL.md) - Write a spec from a JIRA ticket.
+  - [markdown](./.github/skills/markdown/SKILL.md) - Rules for Markdown files.
+  - [planning](./.github/skills/planning/SKILL.md) - Requirements, design, and a task list before coding.
+  - [review-pr-ocr](./.github/skills/review-pr-ocr/SKILL.md) - Review a PR against the requirement and conventions.
+  - [sentry](./.github/skills/sentry/SKILL.md) - Use the Sentry CLI to read issues and events.
+  - [test-writing](./.github/skills/test-writing/SKILL.md) - Write tests that cover happy, error, and edge cases.
+  - [worktree](./.github/skills/worktree/SKILL.md) - Make a git worktree for parallel work.
+
+## Deliver
+
+`/deliver <ticket | spec file | raw requirement | resume>` takes one task to PRs in one or more repos. It runs `jira-to-spec`, then `cook`, then `create-pr`. It keeps its progress in a state file (`notes/deliver/<ticket>-<subject>/state.md`), so you can stop and say `resume deliver` later, also in a new session.
+
+### How it works
+
+1. **Spec.** A subagent writes the spec. If it has blocking questions, deliver asks you. Then you approve the spec (the spec gate). The `### Repos` table of the spec decides if the task is single-repo or multi-repo.
+2. **Build.** `cook` implements, tests, reviews, and fixes each repo.
+   - Multi-repo: one **cook worker** session for each repo, in its own terminal tab. The repos cook at the same time. A cook worker closes its tab when its repo is cooked.
+   - Single-repo: cook runs in your current session.
+   - If one repo finds a wrong contract (API, queue, DB) that another repo must fix, it writes it to `cross-repo.md`. Deliver asks you, then sends the change to the other repo.
+3. **PR.** When all repos are cooked, deliver starts one **PR worker** session for each repo, in a new tab named `<repo>-pr`. The PR worker opens the PR and watches it. It fixes review comments and failed checks, and merges the PR in the Repos table order (unless you use `--no-auto-merge`). Then it writes a report and closes its tab.
+4. **Done.** Deliver gives a summary: the PR links, test results, review findings, and open items.
+
+Why separate sessions: a PR watch can take days and many wake-ups, and each wake-up reads the full context again. A PR worker starts with a small context, so the watch costs much less than in the large context of the cook session.
+
+Options: `--no-spec-gate`, `--no-auto-merge`, `--worktree`, `--sequential`, a target branch (default `develop`), and extra instructions that change the plan.
+
+### Run deliver in rex or tmux
+
+Deliver opens worker tabs only if your Claude session runs inside **rex** or **tmux**. We recommend it:
+
+| Your terminal            | What deliver does                                                                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| rex (`REX_BLOCK` is set) | Recommended. Cook workers and PR workers open as rex tabs.                                                                                                                                       |
+| tmux (`TMUX` is set)     | Same as rex, with tmux windows.                                                                                                                                                                  |
+| Neither                  | Multi-repo: deliver asks you to install rex or tmux, or to cook all repos one by one in this session. Single-repo: works, but the PR watch runs in your large current session, which costs more. |
+
+- Use rex if you already work in the Rex terminal. Else use tmux.
+- Start `claude` inside a rex or tmux tab, so that the session sees `REX_BLOCK` or `TMUX`.
+- Workers start with `zsh -ic`, so they get the env of your `~/.zshrc` (for example `GH_TOKEN`). Make sure that `gh` works in a new terminal tab.
+- Answer the questions of a worker in its own tab. Do not close a worker tab yourself. If a tab closes too early, say `resume deliver` in the first session. It starts the worker again from its status file.
+
+## Model routing
+
+Skills do not name a model. They give each subagent a **model tier**. When a skill starts a subagent, it reads the tier file of your device and sets that model.
+
+The tier file is `~/.config/vscode-copilot-kit/model-tiers.conf` (or `$KIT_CONFIG_DIR/model-tiers.conf`). Setup and update create it from [`model-tiers.conf.example`](./model-tiers.conf.example). Edit it to change the models. No setup is needed after an edit.
+
+| Tier       | Use for                                          | Claude Code (default) | OpenCode      |
+| ---------- | ------------------------------------------------ | --------------------- | ------------- |
+| `light`    | Mechanical work (for example links in PR bodies) | `haiku`               | default model |
+| `standard` | Tests, code search, PR creation, spec edits      | `sonnet`              | default model |
+| `main`     | Design, implementation, review, fixes            | `inherit`             | default model |
+
+- `inherit`, an empty value, or no line: the skill sets no model, so the subagent uses the model of the main session.
+- If the file is missing, the skill tells you once and sets no models.
+- A tool that cannot set a model for one subagent call ignores the file.
 
 ## Use your local MD
 
@@ -456,6 +508,8 @@ Contributions are welcome! To contribute, please fork the repository, make your 
 ```bash
 bash ./migrate-tools.sh
 ```
+
+In a skill, give each subagent a model tier (`light`, `standard`, or `main`), not a model name. See [Model routing](#model-routing).
 
 3. If you desire to add other things which are specific to a tool, like `.github/hooks`, `.claude/settings.json`, `.opencode/plugins`, etc., please add them into the corresponding folder and make sure to update the setup scripts if needed.
 
