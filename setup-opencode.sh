@@ -64,7 +64,6 @@ TO_REMOVE_ITEMS=(
   "skills"
   "rules"
   "plugins"
-  ".agentignore"
   "templates"
 )
 

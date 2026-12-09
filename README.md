@@ -2,7 +2,23 @@
 
 A collection of MD files that helps interact with VSCode Copilot agent.
 
-## Installation
+## Quick start: ask AI to set it up
+
+You do not need to set up the kit by hand. Let your AI tool do it. Open Claude Code, OpenCode, or VS Code Copilot (Agent mode) in any terminal or folder. Paste the prompt below. The AI reads the [AI setup guide](https://github.com/sonht1109/vscode-copilot-kit/blob/master/docs/ai-setup.md), asks you what to set up, installs the kit, sets the env vars, installs the MCP servers, and checks the result.
+
+```text
+Set up vscode-copilot-kit on this device. Read this guide and follow it step by step:
+https://raw.githubusercontent.com/sonht1109/vscode-copilot-kit/master/docs/ai-setup.md
+
+If you cannot open the URL, and ~/vscode-copilot-kit exists, read its docs/ai-setup.md file.
+Always use absolute paths for files. Replace ~ with my home folder path first.
+Ask me the questions in Step 1 of the guide before you change anything.
+```
+
+> [!WARNING]
+> The guide lets you paste a key in the chat, or add it to your shell profile yourself. A pasted key goes to the AI provider. Add it yourself if your company does not allow this. The kit does not mask secrets. To mask them, install [agent-guards](#agent-guards-recommended).
+
+## Manual installation
 
 > [!NOTE]
 > 💡 **Available tools supported:**
@@ -61,6 +77,8 @@ Commands:
   update             Move the kit to the latest release (v* tag)
   migrate [opts]     Link kit files that old setup copied into service folders
                      Options: --dry-run, --force, or folder paths
+  doctor [-v]        Show the kit state: dirs, rules, notify, tools, folders
+                     Option: -v lists each service folder
   version            Show the kit version
   help               Show this help message
 
@@ -70,6 +88,8 @@ Targets:
   claude             Setup Claudecode files
   all                Setup all supported tools
 ```
+
+To check the kit on your device, run `vck doctor`. See [Doctor](#doctor).
 
 #### 2. Update the kit
 
@@ -91,161 +111,195 @@ Update moves the kit to the latest `v*` tag and discards local changes in the ki
 > [!TIP]
 > To stop the automatic update, set `export KIT_AUTO_UPDATE=0`. To change how often the kit fetches, set `KIT_UPDATE_INTERVAL_MIN` (default: `1440`).
 
+#### 3. Upgrade from an old kit version
+
+Old kit versions are on the `master` branch, and some of them copied the kit files into service folders. Those versions do not update themselves. Run this command one time, from any folder:
+
+```bash
+KIT="$(cd "$(dirname "$(command -v vck)")/.." && pwd)" && cd "$KIT" \
+  && git fetch --tags --force origin \
+  && git checkout -f --detach "$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)" \
+  && bash post-update.sh
+```
+
+It moves the kit to the latest release tag and discards local changes in the kit. Then it replaces the copied kit files in your service folders with links (see the notes in step 2). You do not need to run setup again. After this, the kit updates itself.
+
+> [!NOTE]
+> The command finds the kit from `vck` on your `PATH`. If `vck` is not on your `PATH`, replace the first line with `KIT=~/vscode-copilot-kit && cd "$KIT" \`.
+
 That's it. You can start using the kit. Check the usage below to know how to use this kit.
 
 ### MCP Server
 
-This kit will use MCP server to interact with external data resource. Suggest installing JIRA + Github MCP server in VSCode.
+The kit skills call these MCP servers. Install them in each tool that you use. Keep the server names as shown. The skills call the tools by these names.
+
+| Server          | Used for                                    | Needs                                     |
+| --------------- | ------------------------------------------- | ----------------------------------------- |
+| `atlassian-mcp` | JIRA and Confluence                         | Docker, `ATLASSIAN_API_KEY`               |
+| `context7-mcp`  | Library docs                                | `CONTEXT7_API_KEY`                        |
+| `sonarqube`     | SonarQube Cloud quality gates and issues    | Sign in in the browser (OAuth)            |
+| `playwright`    | Browser tests of a UI                       | Node (`npx`)                              |
+| `figma-mcp`     | Figma to code                               | Sign in in the browser (OAuth)            |
+
+#### 1. Set the env vars
+
+The Atlassian and Context7 servers read their keys from your shell env. Do not write a key in a config file. Add the keys to your shell profile. For example, with **zsh**:
+
+```bash
+echo 'export ATLASSIAN_API_KEY=<atlassian_api_key>' >> ~/.zshrc
+echo 'export CONTEXT7_API_KEY=<context7_api_key>' >> ~/.zshrc
+echo 'export GH_TOKEN=<gh_token>' >> ~/.zshrc
+
+source ~/.zshrc
+```
+
+- `ATLASSIAN_API_KEY`: create an API token at <https://id.atlassian.com/manage-profile/security/api-tokens>.
+- `CONTEXT7_API_KEY`: create a key on <https://context7.com>.
+- `GH_TOKEN`: used by the `gh` CLI.
+
+> [!IMPORTANT]
+> A running tool does not see a new variable. Close it and start it again from a terminal where the variable is set. For VS Code, start it with `code .` from that terminal.
+
+Run `vck doctor` to check that `ATLASSIAN_API_KEY` and `CONTEXT7_API_KEY` are set. See [Doctor](#doctor).
+
+#### 2. Install the servers in your tool
+
+Do the steps for each tool that you use. In the Atlassian config, replace `<org>` and `<username>@<org>.com` with your own values. Docker must be running for `atlassian-mcp`.
 
 <details>
-<summary>For example: VSCode copilot (Click to expand)</summary>
+<summary>Claudecode (Click to expand)</summary>
 
-```json
-{
-  "inputs": [
-    {
-      "type": "promptString",
-      "id": "github_token",
-      "description": "GitHub Personal Access Token",
-      "password": true
-    },
-    {
-      "type": "promptString",
-      "id": "atlassian_token",
-      "description": "Atlassian API Token",
-      "password": true
-    }
+Claude Code keeps MCP servers in `~/.claude.json`. Use the `claude mcp` command. It writes the file for you. `--scope user` makes the server available in all your projects.
+
+Run each command in a normal terminal. Keep the single quotes. They stop the shell from reading `${...}`. Claude Code reads the variable when it starts the server.
+
+```bash
+# Atlassian (JIRA + Confluence)
+claude mcp add-json --scope user atlassian-mcp '{
+  "type": "stdio",
+  "command": "docker",
+  "args": [
+    "run", "-i", "--rm",
+    "-e", "CONFLUENCE_URL", "-e", "CONFLUENCE_USERNAME", "-e", "CONFLUENCE_API_TOKEN",
+    "-e", "JIRA_URL", "-e", "JIRA_USERNAME", "-e", "JIRA_API_TOKEN",
+    "ghcr.io/sooperset/mcp-atlassian:latest"
   ],
-  "servers": {
-    "atlassian-mcp": {
-      "command": "docker",
-      "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "CONFLUENCE_URL",
-        "-e",
-        "CONFLUENCE_USERNAME",
-        "-e",
-        "CONFLUENCE_API_TOKEN",
-        "-e",
-        "JIRA_URL",
-        "-e",
-        "JIRA_USERNAME",
-        "-e",
-        "JIRA_API_TOKEN",
-        "ghcr.io/sooperset/mcp-atlassian:latest"
-      ],
-      "env": {
-        "CONFLUENCE_URL": "https://<org>.atlassian.net/wiki",
-        "CONFLUENCE_USERNAME": "<username>@<org>.com", // replace your email
-        "CONFLUENCE_API_TOKEN": "${env:ATLASSIAN_API_TOKEN}", // this one is configured below. Avoid hardcoding here
-        "JIRA_URL": "https://<org>.atlassian.net",
-        "JIRA_USERNAME": "<username>@<org>.com", // replace your email
-        "JIRA_API_TOKEN": "${env:ATLASSIAN_API_TOKEN}" // this one is configured below. Avoid hardcoding here
-      },
-      "type": "stdio"
-    },
-    "playwright": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@playwright/mcp@latest",
-        "install-browser",
-        "chrome-for-testing"
-      ]
-    },
-    "sequentialthinking-mcp": {
-      "command": "docker",
-      "args": ["run", "--rm", "-i", "mcp/sequentialthinking"]
-    }
+  "env": {
+    "CONFLUENCE_URL": "https://<org>.atlassian.net/wiki",
+    "CONFLUENCE_USERNAME": "<username>@<org>.com",
+    "CONFLUENCE_API_TOKEN": "${ATLASSIAN_API_KEY}",
+    "JIRA_URL": "https://<org>.atlassian.net",
+    "JIRA_USERNAME": "<username>@<org>.com",
+    "JIRA_API_TOKEN": "${ATLASSIAN_API_KEY}"
   }
-}
+}'
+
+# Context7
+claude mcp add-json --scope user context7-mcp '{
+  "type": "http",
+  "url": "https://mcp.context7.com/mcp",
+  "headers": { "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}" }
+}'
+
+# SonarQube Cloud
+claude mcp add --scope user --transport http sonarqube https://api.sonarcloud.io/mcp
+
+# Playwright
+claude mcp add --scope user playwright -- npx @playwright/mcp@latest
+
+# Figma
+claude mcp add --scope user --transport http figma-mcp https://mcp.figma.com/mcp
 ```
+
+Check the result:
+
+```bash
+claude mcp list
+```
+
+Then start `claude`, run `/mcp`, select `sonarqube` and `figma-mcp`, and sign in.
 
 </details>
 
 <details>
-<summary>For example: Opencode (Click to expand)</summary>
+<summary>Opencode (Click to expand)</summary>
+
+Add the servers to `~/.config/opencode/opencode.json`. Merge the `mcp` key into your existing file. OpenCode reads `{env:NAME}` from your shell env.
 
 ```json ~/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "atlassian-mcp": {
-      "enabled": true,
-      "type": "local",
-      "command": [
-        "docker",
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "CONFLUENCE_URL",
-        "-e",
-        "CONFLUENCE_USERNAME",
-        "-e",
-        "CONFLUENCE_API_TOKEN",
-        "-e",
-        "JIRA_URL",
-        "-e",
-        "JIRA_USERNAME",
-        "-e",
-        "JIRA_API_TOKEN",
-        "ghcr.io/sooperset/mcp-atlassian:latest"
-      ],
-      "environment": {
-        "CONFLUENCE_URL": "https://<org>.atlassian.net/wiki",
-        "CONFLUENCE_USERNAME": "<username>@<org>.com",
-        "CONFLUENCE_API_TOKEN": "{env:ATLASSIAN_API_KEY}",
-        "JIRA_URL": "https://<org>.atlassian.net",
-        "JIRA_USERNAME": "<username>@<org>.com",
-        "JIRA_API_TOKEN": "{env:ATLASSIAN_API_KEY}"
-      }
-    },
-    "sequentialthinking": {
-      "type": "local",
-      "command": ["docker", "run", "--rm", "-i", "mcp/sequentialthinking"]
-    },
-    "context7": {
-      "type": "remote",
-      "url": "https://mcp.context7.com/mcp",
-      "headers": {
-        "CONTEXT7_API_KEY": "{env:CONTEXT7_API_KEY}"
+    "servers": {
+      "atlassian-mcp": {
+        "type": "local",
+        "command": [
+          "docker", "run", "-i", "--rm",
+          "-e", "CONFLUENCE_URL", "-e", "CONFLUENCE_USERNAME", "-e", "CONFLUENCE_API_TOKEN",
+          "-e", "JIRA_URL", "-e", "JIRA_USERNAME", "-e", "JIRA_API_TOKEN",
+          "ghcr.io/sooperset/mcp-atlassian:latest"
+        ],
+        "environment": {
+          "CONFLUENCE_URL": "https://<org>.atlassian.net/wiki",
+          "CONFLUENCE_USERNAME": "<username>@<org>.com",
+          "CONFLUENCE_API_TOKEN": "{env:ATLASSIAN_API_KEY}",
+          "JIRA_URL": "https://<org>.atlassian.net",
+          "JIRA_USERNAME": "<username>@<org>.com",
+          "JIRA_API_TOKEN": "{env:ATLASSIAN_API_KEY}"
+        }
       },
-      "enabled": true
+      "context7-mcp": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp",
+        "oauth": false,
+        "headers": { "CONTEXT7_API_KEY": "{env:CONTEXT7_API_KEY}" }
+      },
+      "sonarqube": {
+        "type": "remote",
+        "url": "https://api.sonarcloud.io/mcp"
+      },
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "@playwright/mcp@latest"]
+      },
+      "figma-mcp": {
+        "type": "remote",
+        "url": "https://mcp.figma.com/mcp"
+      }
     }
   }
 }
 ```
 
+Sign in to the OAuth servers:
+
+```bash
+opencode mcp auth sonarqube
+opencode mcp auth figma-mcp
+```
+
+> [!NOTE]
+> Older OpenCode versions put the server names directly under `mcp`, without the `servers` key. Use the format that your version accepts.
+
 </details>
 
 <details>
-<summary>For example: Claudecode (Click to expand)</summary>
+<summary>VSCode Copilot (Click to expand)</summary>
 
-```json ~/.claude.json
+Add the servers to `~/.copilot/mcp-config.json`. This file is for all your workspaces. If `COPILOT_HOME` is set, the file is `$COPILOT_HOME/mcp-config.json`. Create the file if it does not exist. Copilot reads `${NAME}` from the env of VS Code.
+
+To add a server with the UI, run **Chat: Open Customizations** and select **MCP Servers**, then **Add Server**, then **Global**.
+
+```json ~/.copilot/mcp-config.json
 {
   "mcpServers": {
     "atlassian-mcp": {
+      "type": "stdio",
       "command": "docker",
       "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "CONFLUENCE_URL",
-        "-e",
-        "CONFLUENCE_USERNAME",
-        "-e",
-        "CONFLUENCE_API_TOKEN",
-        "-e",
-        "JIRA_URL",
-        "-e",
-        "JIRA_USERNAME",
-        "-e",
-        "JIRA_API_TOKEN",
+        "run", "-i", "--rm",
+        "-e", "CONFLUENCE_URL", "-e", "CONFLUENCE_USERNAME", "-e", "CONFLUENCE_API_TOKEN",
+        "-e", "JIRA_URL", "-e", "JIRA_USERNAME", "-e", "JIRA_API_TOKEN",
         "ghcr.io/sooperset/mcp-atlassian:latest"
       ],
       "env": {
@@ -256,37 +310,87 @@ This kit will use MCP server to interact with external data resource. Suggest in
         "JIRA_USERNAME": "<username>@<org>.com",
         "JIRA_API_TOKEN": "${ATLASSIAN_API_KEY}"
       },
-      "type": "stdio"
-    },
-    "sequentialthinking-mcp": {
-      "command": "docker",
-      "args": ["run", "--rm", "-i", "mcp/sequentialthinking"]
+      "tools": ["*"]
     },
     "context7-mcp": {
       "type": "http",
       "url": "https://mcp.context7.com/mcp",
-      "headers": {
-        "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}"
-      }
+      "headers": { "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}" },
+      "tools": ["*"]
+    },
+    "sonarqube": {
+      "type": "http",
+      "url": "https://api.sonarcloud.io/mcp",
+      "tools": ["*"]
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["@playwright/mcp@latest"],
+      "tools": ["*"]
     },
     "figma-mcp": {
-      "url": "http://localhost:3845/mcp",
-      "type": "http"
+      "type": "http",
+      "url": "https://mcp.figma.com/mcp",
+      "tools": ["*"]
     }
   }
 }
 ```
 
+Restart VS Code, then open **Chat: Open Customizations** > **MCP Servers**. Start `sonarqube` and `figma-mcp`, and sign in when VS Code asks.
+
+> [!NOTE]
+> Older VS Code versions use `.vscode/mcp.json` or the profile `mcp.json`, with a `servers` key and `${input:...}` prompts. New setups must use the native file above.
+
 </details>
 
-Make sure to setup your env var as well. For example, im using **zsh**:
+#### 3. SonarQube MCP (SonarQube Cloud)
+
+Add the SonarQube MCP server if your team uses **SonarQube Cloud**. It lets the agent read quality gates, issues, security hotspots, and coverage.
+
+- The server is hosted by Sonar and uses OAuth. You do not need Docker, a token, or an env var.
+- The hosted MCP URL is `https://api.sonarcloud.io/mcp`.
+- Sign in when your client asks. In Claude Code, run `/mcp`, select `sonarqube`, and authenticate.
+- Sign in again when the OAuth token expires.
+- Do not set an organization in the config. The agent calls `list_organizations` and passes the org key to each tool.
+- OAuth works only with SonarQube Cloud. For SonarQube Server (self-hosted), use the Docker server with a token. See the SonarQube MCP Server docs.
+
+## Doctor
+
+`vck doctor` shows the state of the kit on your device. Use it first when something does not work, for example when a hook does not run. It changes no files. It shows a spinner while it works.
 
 ```bash
-echo 'export GH_TOKEN=<gh_token>' >> ~/.zshrc
-echo 'export ATLASSIAN_API_KEY=<atlassian_api_key>' >> ~/.zshrc
-
-source ~/.zshrc
+vck doctor       # show the report
+vck doctor -v    # also list each service folder
 ```
+
+| Section         | What it shows                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Kit             | Version, root dir, config dir, install mode (release tag or branch), automatic update, pending update               |
+| Config files    | Which files are in the config dir, and whether each file has the current kit version                               |
+| Notifications   | `VCK_NOTIFY` on or off and where it is set, the notifier tool                                                      |
+| Tools           | node, git, rex, tmux, jq, claude, opencode, and whether the current terminal is rex or tmux                        |
+| Credentials     | `gh` login status, and whether `ATLASSIAN_API_KEY` and `CONTEXT7_API_KEY` are set                                  |
+| Service folders | How many folders have kit files, how many are linked for each tool, how many still have copied files              |
+
+Sample output (short):
+
+```text
+Credentials
+  ✔ gh auth              logged in (github.com as <account>)
+  ! ATLASSIAN_API_KEY    not set (the Atlassian MCP server needs it)
+  ! CONTEXT7_API_KEY     not set (the Context7 MCP server needs it)
+```
+
+Marks: `✔` is good, `!` is a warning, `✘` is a problem, `-` is information only.
+
+> [!NOTE]
+>
+> - The doctor never prints secret values. It shows `ATLASSIAN_API_KEY` and `CONTEXT7_API_KEY` as set or not set.
+> - It sees only the environment of your shell. A variable that you set only in `.claude/settings.json` shows as not set.
+> - The service folder count covers the Claude Code projects list (`~/.claude.json`), the folders in `KIT_MIGRATE_ROOTS`, and the current folder. If it shows copied folders, run `vck migrate`.
+> - The exit code is 1 only if node, git, or the config dir is missing. Warnings do not change the exit code.
 
 ## Notifications
 
@@ -327,87 +431,35 @@ For Claude Code only, you can set it in `.claude/settings.local.json`:
 }
 ```
 
-## Vibeguard
+## Agent guards (recommended)
 
-Vibeguard puts placeholders like `__VG_<CATEGORY>_<12 hex chars>__` in place of secrets in tool output. The agent does not see the real values. The hook puts the real values back before a tool runs.
+The kit has no guard hooks. For guards, install the `@sonht1109/agent-guards` package from the [agent-plugins](https://github.com/sonht1109/agent-plugins) repo. It works with Claude Code, GitHub Copilot, OpenCode, and Pi.
 
-The built-in secret rules (API keys, tokens, private keys) are always on. You can add more rules in `~/.config/vscode-copilot-kit/vibeguard.config.json`. Setup creates this file with no extra rules. A `vibeguard.config.json` in the project folder, or the file in `$VIBEGUARD_CONFIG`, is used first.
+| Guard         | What it does                                                         |
+| ------------- | -------------------------------------------------------------------- |
+| `agentignore` | Stops agents from reading or writing protected files.                |
+| `secretmask`  | Puts placeholders in place of secrets, so the model does not see them. |
 
-Sample config:
+Install:
 
-```json
-{
-  "enabled": true,
-  "debug": false,
-  "block_unknown_placeholders": true,
-  "session": {
-    "ttl": "12h",
-    "max_mappings": 100000
-  },
-  "patterns": {
-    "keywords": [
-      { "value": "my-api-key-123", "category": "API_KEY" },
-      { "value": "secret keyword", "category": "SECRET" }
-    ],
-    "regex": [{ "pattern": "(?i)acme-[0-9]{6}", "category": "ACME_ID" }],
-    "exclude": ["example.com", "localhost", "127.0.0.1", "0.0.0.0"]
-  }
-}
+```bash
+npm i -g @sonht1109/agent-guards
+agent-guards init            # create the global config files
+agent-guards install all     # or: claude | copilot | opencode | pi
+agent-guards doctor          # check the setup
 ```
 
-- `keywords`: exact text to mask.
-- `regex`: patterns to mask. The `category` is used in the placeholder name.
-- `exclude`: values that are never masked.
-- `session.ttl`: how long a placeholder stays valid.
-- `block_unknown_placeholders`: stop a tool call that has a placeholder with no known value.
+For the config, the rules, and the limits, read the [agent-guards README](https://github.com/sonht1109/agent-plugins/tree/main/packages/agent-guards#readme).
 
-The placeholder prefix is fixed at `__VG_`. You cannot change it.
-
-> [!WARNING]
-> **Limits**
+> [!NOTE]
+> **Move from the old kit guards**
 >
-> - Vibeguard stops accidental leaks in normal tool output. It does not stop an agent that tries to get a secret on purpose.
-> - It masks only text that matches a rule. If a command changes how a secret looks before it prints it, the secret is not masked.
-> - It checks only tool calls. Text that you type or paste, and files loaded at session start, are not masked.
-> - Do not keep high-risk secrets where the agent can read them. Use a secret manager, or give the agent keys with low access.
-
-## Agentignore
-
-The agentignore guard stops agents from reading or writing protected files. It checks file tools and shell commands.
-
-Global rules are in `~/.config/vscode-copilot-kit/.agentignore`. Setup creates this file from `.agentignore.example`. Patterns in the global file are relative to `$HOME`. A project can also have `.agentignore` files. Each one is relative to its own folder.
-
-Syntax:
-
-```text
-<pattern> [ : read|write|both ]   default ops: both
-!pattern                          exception, the last matching line wins
-dir/                              matches directories only
-/abs/path    ~/home/path          absolute and home-relative paths
-%recursive=off                    turn off the recursive-read check
-# comment                         (a comment must be on its own line)
-```
-
-Sample rules:
-
-```text
-# Agents can read the rules, but cannot change them.
-.agentignore : write
-
-# Block read and write. It holds secret keywords.
-vibeguard.config.json
-
-# Block a folder.
-secrets/
-```
-
-Built-in defaults are always on. You can turn one off with a `!` line. They cover `.env` files, private keys and keystores, `.npmrc`, `.netrc`, `.ssh/`, `.aws/` and `.gnupg/`. Exceptions: `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and `*.pub`.
-
-> [!WARNING]
-> **Limits**
->
-> - The guard checks the command text before the command runs. It cannot see a file name that a command builds when it runs, for example from a variable or a script. The guard stops accidental access. It does not stop an agent that tries to get past it on purpose.
-> - For strong protection, use OS file permissions, for example `chmod 444`, or the Claude Code sandbox.
+> - Old kit versions had the `agentignore` and `vibeguard` hooks. The kit update removes them.
+> - The package does not read the old files in `~/.config/vscode-copilot-kit/`. Copy your rules to `~/.config/agent-guards/`:
+>   - `.agentignore` to `.agentignore`.
+>   - `vibeguard.config.json` to `secretmask.config.json`.
+> - Then delete the old files. `vibeguard.config.json` can hold secret keywords.
+> - The placeholder prefix is now `__SECRET_`. Old `__VG_` placeholders do not work.
 
 ## Workflows
 
@@ -421,14 +473,15 @@ Step-by-step guides for common development tasks:
 
 - Skills (source files in `.github/skills/`):
   - [code-review-ocr](./.github/skills/code-review-ocr/SKILL.md) - Review a diff with open-code-review, against the requirement.
+  - [confluence](./.github/skills/confluence/SKILL.md) - Read and edit Confluence pages without broken lists or dashes.
   - [cook](./.github/skills/cook/SKILL.md) - Implement, test, review, and fix one task, with one subagent for each step.
   - [create-pr](./.github/skills/create-pr/SKILL.md) - Open a PR and watch it until it is ready to merge.
   - [deliver](./.github/skills/deliver/SKILL.md) - From a ticket to merged PRs, in one or more repos. See [Deliver](#deliver).
   - [developer](./.github/skills/developer/SKILL.md) - Backend conventions and Figma-to-code.
+  - [doc-writing](./.github/skills/doc-writing/SKILL.md) - Style, dash, and Markdown rules for docs (RFC, spec, README, wiki).
   - [git](./.github/skills/git/SKILL.md) - Commit messages, branch names, and PR rules.
   - [jira-ticket-analysis](./.github/skills/jira-ticket-analysis/SKILL.md) - Collect the requirements of a JIRA ticket.
   - [jira-to-spec](./.github/skills/jira-to-spec/SKILL.md) - Write a spec from a JIRA ticket.
-  - [markdown](./.github/skills/markdown/SKILL.md) - Rules for Markdown files.
   - [planning](./.github/skills/planning/SKILL.md) - Requirements, design, and a task list before coding.
   - [review-pr-ocr](./.github/skills/review-pr-ocr/SKILL.md) - Review a PR against the requirement and conventions.
   - [sentry](./.github/skills/sentry/SKILL.md) - Use the Sentry CLI to read issues and events.

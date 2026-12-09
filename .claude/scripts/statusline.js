@@ -25,6 +25,7 @@ const GitColor = color('32'); // green
 const GitBranchColor = color('34'); // blue
 const ModelColor = color('35'); // magenta
 const VersionColor = color('33'); // yellow
+const EffortColor = color('33'); // yellow
 const UsageColor = color('35'); // magenta
 const CostColor = color('36'); // cyan
 const GrayoutColor = color('90'); // dark gray
@@ -148,6 +149,7 @@ async function main() {
     currentDir = expandHome(currentDir);
 
     const modelName = data.model?.display_name || 'Claude';
+    const effortLevel = data.effort?.level || '';
     const modelVersion =
       data.model?.version && data.model.version !== 'null' ? data.model.version : '';
 
@@ -184,6 +186,11 @@ async function main() {
 
     // Directory
     output += `${DirColor}${currentDir}${Reset}\n ${ModelColor}[${modelName}]${Reset}`;
+
+    // Effort level
+    if (effortLevel) {
+      output += ` ${EffortColor}${effortLevel}${Reset}`;
+    }
 
     // Git status indicator
     if (gitStatus) {

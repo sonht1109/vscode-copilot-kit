@@ -15,6 +15,8 @@ Commands:
   update             Move the kit to the latest release (v* tag)
   migrate [opts]     Link kit files that old setup copied into service folders
                      Options: --dry-run, --force, or folder paths
+  doctor [-v]        Show the kit state: dirs, rules, notify, tools, folders
+                     Option: -v lists each service folder
   version            Show the kit version
   help               Show this help message
 
@@ -33,6 +35,7 @@ Examples:
   vck setup all
   vck update
   vck migrate --dry-run
+  vck doctor
 USAGE
 }
 
@@ -112,6 +115,9 @@ main() {
       else
         bash "$KIT_ROOT/migrate-copied-repos.sh" "$@"
       fi
+      ;;
+    doctor)
+      bash "$KIT_ROOT/doctor.sh" "$@"
       ;;
     version)
       git -C "$KIT_ROOT" describe --tags --always

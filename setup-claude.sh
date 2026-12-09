@@ -57,7 +57,6 @@ INCLUDE_ITEMS=(
   ".claude/settings.json"
   ".claude/rules"
   ".claude/templates"
-  ".agentignore"
 )
 
 TO_REMOVE_ITEMS=(
@@ -68,7 +67,6 @@ TO_REMOVE_ITEMS=(
   "settings.json"
   "rules"
   "templates"
-  ".agentignore"
 )
 
 echo "Creating symlinks for Claude configuration files..."

@@ -70,7 +70,6 @@ TO_REMOVE_ITEMS=(
   "hooks"
   "scripts"
   "agents"
-  ".agentignore"
   "templates"
 )
 

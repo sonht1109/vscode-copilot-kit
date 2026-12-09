@@ -4,27 +4,6 @@
     "pr": ""
   },
   "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash|PowerShell|Glob|Grep|Read|Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/agentignore-guard.mjs",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs pre",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
     "SessionStart": [
       {
         "hooks": [
@@ -36,15 +15,6 @@
       }
     ],
     "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/vibeguard.mjs post",
-            "timeout": 15
-          }
-        ]
-      },
       {
         "matcher": "Edit|Write",
         "hooks": [
