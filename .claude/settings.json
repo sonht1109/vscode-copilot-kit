@@ -47,11 +47,6 @@
       }
     ]
   },
-  "statusLine": {
-    "type": "command",
-    "command": "FORCE_COLOR=1 sh ${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/global-node.sh node ${CLAUDE_PROJECT_DIR}/.claude/scripts/statusline.js",
-    "padding": 0
-  },
   "enabledPlugins": {
     "gopls-lsp@claude-plugins-official": true
   },

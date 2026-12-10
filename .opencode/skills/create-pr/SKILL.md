@@ -375,7 +375,7 @@ If the evidence is not strong, the verdict is `unclear`. Do not pick `valid` or 
 
 #### 9.5. Fix, commit, and push
 
-1. Fix all `valid` comments of this round together. Change only what the comment needs.
+1. Before the first code fix of this watch, load the `developer` skill with the skill tool (Claude Code: `Skill`, OpenCode: `skill`). Read the references that match the code you fix. Then fix all `valid` comments of this round together. Change only what the comment needs. Do not make a fix that breaks a rule of the skill.
 2. Run the tests and lint only for the edited files. Never run the whole suite.
 3. If a test fails, fix it. After 3 failed tries for the same comment, stop and tell the user (9.8). Add 1 to `tries` for the comment each round.
 4. Commit with the commit message format of step 3 (use the `git` skill). Do not commit `notes/`:

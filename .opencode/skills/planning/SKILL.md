@@ -37,6 +37,7 @@ Use other skills as you need them:
 
 - `jira-ticket-analysis` — when the input is a JIRA ticket.
 - `test-writing` — test cases and TDD ordering.
+- `developer` — when the design adds or changes backend code. Load it with the skill tool, and read the references that match (database, security, convention). The design must follow them, for example no query in a loop and no secret in a log.
 
 ## Step 2: Ask before you plan
 

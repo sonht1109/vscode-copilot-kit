@@ -57,13 +57,23 @@ If a requirement is given, read it before you judge the diff. Report:
 - code that the requirement does not ask for
 - a change to markets, tenants, or flows that the requirement says must stay the same
 
-### 4. Impact analysis
+### 4. Check the conventions
+
+Load the `developer` skill with the skill tool (Claude Code: `Skill`, OpenCode: `skill`). Read only the references that match the diff: `backend-convention` and `backend-code-quality` for backend code, `backend-database` for queries and migrations, `backend-security` for input, auth, secrets, and logs. Skip this step for a diff with no backend code.
+
+- A repo rule (`AGENTS.md`, `CLAUDE.md`, lint config) wins over a reference. Do not report code that follows the repo rule.
+- Report a break only in changed lines, or in code that the change calls in a new way.
+- Name the rule in the finding title, for example `N+1 query (backend-database)`.
+
+If the skill cannot load, skip this step and write the reason in `Coverage`.
+
+### 5. Impact analysis
 
 Do this once for the whole change, after steps 2 and 3. Do not skip it, even if the earlier steps found nothing.
 
 **Services root**: the parent folder of the repo. Each sibling folder is another service or shared repo (for example a frontend, a DB schema repo, workers).
 
-#### 4.1 List what the change touches
+#### 5.1 List what the change touches
 
 From the full diff, list each contract surface that is added, changed, or removed:
 
@@ -75,7 +85,7 @@ From the full diff, list each contract surface that is added, changed, or remove
 - Cache keys and the shape of cached values
 - Behavior of existing functions that other flows call (new defaults, new side effects, new calls)
 
-#### 4.2 Find the consumers
+#### 5.2 Find the consumers
 
 For each item from 4.1, search the repo and the sibling repos under the services root. Search by route path, event name, column name, field name, and exported symbol. Exclude `node_modules`, `dist`, `.git`, and `notes` (old review reports must not affect this review). Example:
 
@@ -85,7 +95,7 @@ grep -rn --exclude-dir={node_modules,dist,.git,notes} "<route-or-field>" <servic
 
 Read the consumer code that you find. Do not guess how it uses the item.
 
-#### 4.3 Answer these questions
+#### 5.3 Answer these questions
 
 - **Old consumers, new producer**: Do current callers still work with the new request rules and response shape? Stricter validation, renamed or removed fields, a changed type (for example number to string), and a new status or error code are all breaking.
 - **New code, old data**: Do existing DB rows, cached values, or queued messages match what the new code expects (for example null in a new column, or an old cache shape)? Is a backfill or a cache key bump needed?
@@ -95,7 +105,7 @@ Read the consumer code that you find. Do not guess how it uses the item.
 
 If you checked a concern and it is safe, list it in `Impact Checked` and do not raise it as a finding.
 
-### 5. Write the output file
+### 6. Write the output file
 
 Drop likely false positives. Before you report that a symbol is missing or undefined, search the full diff and the repo for it.
 

@@ -4,8 +4,8 @@ export const Prettier: Plugin = async ({ $, directory }) => {
   return {
     event: async ({ event }) => {
       if (event.type === "file.edited") {
-        // Do not throw when prettier fails or cannot parse the file.
-        await $`npx --no-install prettier --write --ignore-unknown ${event.properties.file}`
+        // Use the global node version. Do not throw when prettier fails or cannot parse the file.
+        await $`sh ${directory}/.opencode/plugins/global-node.sh npx --no-install prettier --write --ignore-unknown ${event.properties.file}`
           .quiet()
           .nothrow();
       }

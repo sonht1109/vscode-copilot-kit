@@ -27,6 +27,7 @@ Decide for each finding: **fix** (true, correct against the requirement, in scop
 
 ## Fix and record
 
+- Before the first code fix, load the `developer` skill. Read the references that match the code you fix (`figma-implementation` for a visual difference). Do not make a fix that breaks one of its rules.
 - Fix only the findings marked **fix**. Update the related tests if the fix needs it.
 - Check your own work with the type check and the unit tests of the changed files.
 - Add a `## Resolution` section at the end of the review file: each finding, its decision (fixed / skipped), and the reason. Do the same in `visual-check.md`. In `test-result-functional.md`, add the same section: each failed case, its cause, its decision (fixed / test case corrected / skipped), and the reason.

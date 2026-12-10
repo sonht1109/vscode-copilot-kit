@@ -483,7 +483,7 @@ Step-by-step guides for common development tasks:
   - [jira-ticket-analysis](./.github/skills/jira-ticket-analysis/SKILL.md) - Collect the requirements of a JIRA ticket.
   - [jira-to-spec](./.github/skills/jira-to-spec/SKILL.md) - Write a spec from a JIRA ticket.
   - [planning](./.github/skills/planning/SKILL.md) - Requirements, design, and a task list before coding.
-  - [review-pr-ocr](./.github/skills/review-pr-ocr/SKILL.md) - Review a PR against the requirement and conventions.
+  - [review-pr-ocr](./.github/skills/review-pr-ocr/SKILL.md) - Review a PR against the requirement and conventions. For more than one PR, it opens one session per PR (rex or tmux tab), each in the local clone of its repo.
   - [sentry](./.github/skills/sentry/SKILL.md) - Use the Sentry CLI to read issues and events.
   - [test-writing](./.github/skills/test-writing/SKILL.md) - Write tests that cover happy, error, and edge cases.
   - [worktree](./.github/skills/worktree/SKILL.md) - Make a git worktree for parallel work.
